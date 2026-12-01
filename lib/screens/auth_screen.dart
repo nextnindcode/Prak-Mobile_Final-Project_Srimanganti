@@ -21,11 +21,11 @@ class _AuthScreenState extends State<AuthScreen> {
   bool isLoading = false;
   bool _isBiometricEnabled = false;
 
-  // ===== CONTROLLER LOGIN (TERPISAH) =====
+  // Controller Login
   final TextEditingController loginEmailController = TextEditingController();
   final TextEditingController loginPasswordController = TextEditingController();
 
-  // ===== CONTROLLER REGISTER (TERPISAH) =====
+  // Controller Register
   final TextEditingController regNamaController = TextEditingController();
   final TextEditingController regEmailController = TextEditingController();
   final TextEditingController regWaController = TextEditingController();
@@ -52,106 +52,153 @@ class _AuthScreenState extends State<AuthScreen> {
     super.dispose();
   }
 
-  Future<void> _checkBiometricStatus() async {
-    final prefs = await SharedPreferences.getInstance();
-    bool isEnabled = prefs.getBool('biometric_enabled') ?? false;
+  // =========================================================
+  // VALIDASI PASSWORD
+  // =========================================================
 
-    if (mounted) {
+  bool _isPasswordStrong(String password) {
+    final hasMinLength = password.length >= 8;
+    final hasUppercase = RegExp(r'[A-Z]').hasMatch(password);
+    final hasLowercase = RegExp(r'[a-z]').hasMatch(password);
+    final hasNumber = RegExp(r'[0-9]').hasMatch(password);
+
+    return hasMinLength && hasUppercase && hasLowercase && hasNumber;
+  }
+
+  void _showMessage(String message, {Color backgroundColor = Colors.red}) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: backgroundColor,
+          duration: const Duration(seconds: 3),
+        ),
+      );
+  }
+
+  // =========================================================
+  // STATUS BIOMETRIK
+  // =========================================================
+
+  Future<void> _checkBiometricStatus() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final isEnabled = prefs.getBool('biometric_enabled') ?? false;
+
+      if (!mounted) return;
+
       setState(() {
         _isBiometricEnabled = isEnabled;
       });
-    }
 
-    if (widget.paksaBiometrik && isEnabled) {
-      _loginBiometric();
+      if (widget.paksaBiometrik && isEnabled) {
+        await _loginBiometric();
+      }
+    } catch (e) {
+      debugPrint('Gagal memeriksa status biometrik: $e');
     }
   }
 
-  void _prosesLogin() async {
-    String email = loginEmailController.text.trim();
-    String password = loginPasswordController.text.trim();
+  // =========================================================
+  // PROSES LOGIN
+  // =========================================================
+
+  Future<void> _prosesLogin() async {
+    final email = loginEmailController.text.trim().toLowerCase();
+    final password = loginPasswordController.text.trim();
 
     if (email.isEmpty || password.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Email dan Password tidak boleh kosong!'),
-          backgroundColor: Colors.red,
-        ),
-      );
+      _showMessage('Email dan Password tidak boleh kosong!');
       return;
     }
 
-    setState(() => isLoading = true);
+    if (!RegExp(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$')
+        .hasMatch(email)) {
+      _showMessage('Format email tidak valid!');
+      return;
+    }
+
+    if (isLoading) return;
+
+    setState(() {
+      isLoading = true;
+    });
 
     try {
-      bool isUserValid = await SupabaseService().cekLoginOnline(
+      // Verifikasi akun melalui Supabase
+      final isUserValid = await SupabaseService().cekLoginOnline(
         email,
         password,
       );
 
-      if (isUserValid) {
-        String cleanEmail = email.toLowerCase();
-
-        final userProfile = await SupabaseService().getUserProfile(cleanEmail);
-
-        String namaAsli = userProfile?['nama_lengkap'] ?? 'User';
-        String waAsli = userProfile?['no_whatsapp'] ?? '-';
-        String kewarganegaraanAsli = userProfile?['kewarganegaraan'] ?? 'WNI';
-
-        await DBHelper().simpanSesi(cleanEmail);
-
-        final db = await DBHelper().database;
-        await db.delete('users', where: 'email = ?', whereArgs: [cleanEmail]);
-        await db.insert('users', {
-          'email': cleanEmail,
-          'password': password,
-          'nama_lengkap': namaAsli,
-          'no_whatsapp': waAsli,
-          'kewarganegaraan': kewarganegaraanAsli,
-        });
-
-        if (!mounted) return;
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (context) => const MainNavigationScreen()),
-        );
-      } else {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Email atau Password salah!'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Gagal Login: $e'), backgroundColor: Colors.red),
-      );
-    } finally {
-      if (mounted) setState(() => isLoading = false);
-    }
-  }
-
-  Future<void> _loginBiometric() async {
-    try {
-      final bool canAuthenticateWithBiometrics = await auth.canCheckBiometrics;
-      final bool canAuthenticate =
-          canAuthenticateWithBiometrics || await auth.isDeviceSupported();
-
-      if (!canAuthenticate) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Perangkat ini tidak mendukung fitur biometrik.'),
-            backgroundColor: Colors.red,
-          ),
-        );
+      if (!isUserValid) {
+        _showMessage('Email atau Password salah!');
         return;
       }
 
-      final bool didAuthenticate = await auth.authenticate(
+      // Mengambil informasi profil dari Supabase
+      final userProfile = await SupabaseService().getUserProfile(email);
+
+      final namaAsli = userProfile?['nama_lengkap'] ?? 'User';
+      final waAsli = userProfile?['no_whatsapp'] ?? '-';
+      final kewarganegaraanAsli = userProfile?['kewarganegaraan'] ?? 'WNI';
+
+      // Menyimpan sesi login
+      await DBHelper().simpanSesi(email);
+
+      // Menyimpan informasi profil ke SQLite.
+      // Password sengaja tidak disimpan secara lokal.
+      final db = await DBHelper().database;
+
+      await db.delete('users', where: 'email = ?', whereArgs: [email]);
+
+      await db.insert('users', {
+        'email': email,
+        'password': null,
+        'nama_lengkap': namaAsli,
+        'no_whatsapp': waAsli,
+        'kewarganegaraan': kewarganegaraanAsli,
+      });
+
+      if (!mounted) return;
+
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (context) => const MainNavigationScreen()),
+      );
+    } catch (e) {
+      _showMessage(
+        'Gagal Login: ${e.toString().replaceAll("Exception: ", "")}',
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          isLoading = false;
+        });
+      }
+    }
+  }
+
+  // =========================================================
+  // LOGIN BIOMETRIK
+  // =========================================================
+
+  Future<void> _loginBiometric() async {
+    try {
+      final canAuthenticateWithBiometrics = await auth.canCheckBiometrics;
+
+      final canAuthenticate =
+          canAuthenticateWithBiometrics || await auth.isDeviceSupported();
+
+      if (!canAuthenticate) {
+        _showMessage('Perangkat ini tidak mendukung fitur biometrik.');
+        return;
+      }
+
+      final didAuthenticate = await auth.authenticate(
         localizedReason:
             'Pindai sidik jari atau wajah Anda untuk masuk ke Srimanganti',
         options: const AuthenticationOptions(
@@ -160,139 +207,151 @@ class _AuthScreenState extends State<AuthScreen> {
         ),
       );
 
-      if (didAuthenticate) {
-        final email = await DBHelper().getSesi();
+      if (!didAuthenticate) return;
 
-        if (email != null && email.isNotEmpty) {
-          if (!mounted) return;
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(
-              builder: (context) => const MainNavigationScreen(),
-            ),
-          );
-        } else {
-          if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'Sesi tidak ditemukan. Silakan login manual terlebih dahulu.',
-              ),
-              backgroundColor: Colors.orange,
-            ),
-          );
-        }
+      // Mengambil sesi yang sebelumnya disimpan
+      final email = await DBHelper().getSesi();
+
+      if (email != null && email.isNotEmpty) {
+        if (!mounted) return;
+
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (context) => const MainNavigationScreen()),
+        );
+      } else {
+        _showMessage(
+          'Sesi tidak ditemukan. Silakan login manual terlebih dahulu.',
+          backgroundColor: Colors.orange,
+        );
       }
     } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Gagal autentikasi: $e'),
-          backgroundColor: Colors.red,
-        ),
-      );
+      _showMessage('Gagal autentikasi: $e');
     }
   }
 
-  void _prosesRegister() async {
-    String email = regEmailController.text.trim().toLowerCase();
-    String password = regPasswordController.text.trim();
-    String konfirmasi = regKonfirmasiController.text.trim();
+  // =========================================================
+  // PROSES REGISTRASI
+  // =========================================================
 
+  Future<void> _prosesRegister() async {
+    final nama = regNamaController.text.trim();
+    final email = regEmailController.text.trim().toLowerCase();
+    final noWa = regWaController.text.trim();
+
+    // Password tidak disimpan ke SQLite.
+    // Trim digunakan agar konsisten dengan cekLoginOnline
+    // yang saat ini juga menggunakan password.trim().
+    final password = regPasswordController.text.trim();
+    final konfirmasi = regKonfirmasiController.text.trim();
+
+    // Validasi input kosong
+    if (nama.isEmpty ||
+        email.isEmpty ||
+        noWa.isEmpty ||
+        password.isEmpty ||
+        konfirmasi.isEmpty) {
+      _showMessage('Semua kolom wajib diisi!');
+      return;
+    }
+
+    // Validasi format email
+    if (!RegExp(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$')
+        .hasMatch(email)) {
+      _showMessage('Format email tidak valid!');
+      return;
+    }
+
+    // Validasi kesesuaian password
     if (password != konfirmasi) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Konfirmasi password tidak cocok!'),
-          backgroundColor: Colors.red,
-        ),
+      _showMessage('Konfirmasi password tidak cocok!');
+      return;
+    }
+
+    // Validasi kekuatan password
+    if (!_isPasswordStrong(password)) {
+      _showMessage(
+        'Password minimal 8 karakter dan harus mengandung huruf besar, huruf kecil, serta angka.',
       );
       return;
     }
 
-    if (email.isEmpty || password.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Email dan Password tidak boleh kosong!'),
-          backgroundColor: Colors.red,
-        ),
-      );
-      return;
-    }
+    if (isLoading) return;
 
-    setState(() => isLoading = true);
+    setState(() {
+      isLoading = true;
+    });
 
     try {
-      bool isAlreadyRegistered = await SupabaseService().isEmailRegistered(
+      // Memeriksa apakah email sudah terdaftar
+      final isAlreadyRegistered = await SupabaseService().isEmailRegistered(
         email,
       );
 
       if (isAlreadyRegistered) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Email ini sudah terdaftar! Silakan gunakan email lain atau langsung Login.',
-            ),
-            backgroundColor: Colors.red,
-            duration: Duration(seconds: 4),
-          ),
+        _showMessage(
+          'Email ini sudah terdaftar! Silakan gunakan email lain atau langsung Login.',
         );
-        setState(() => isLoading = false);
         return;
       }
 
+      // Membuat akun di Supabase
       await SupabaseService().createUser(
         email: email,
-        nama: regNamaController.text,
-        noWa: regWaController.text,
+        nama: nama,
+        noWa: noWa,
         kewarganegaraan: 'WNI',
         password: password,
       );
 
+      // Menyimpan informasi profil lokal tanpa password.
+      // Autentikasi tetap dilakukan melalui Supabase.
       final db = await DBHelper().database;
+
       await db.delete('users', where: 'email = ?', whereArgs: [email]);
 
       await db.insert('users', {
         'email': email,
-        'password': password,
-        'nama_lengkap': regNamaController.text,
-        'no_whatsapp': regWaController.text,
+        'password': null,
+        'nama_lengkap': nama,
+        'no_whatsapp': noWa,
         'kewarganegaraan': 'WNI',
       });
 
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Registrasi Berhasil! Silakan Login.'),
-          backgroundColor: Colors.green,
-          duration: Duration(seconds: 3),
-        ),
+      _showMessage(
+        'Registrasi Berhasil! Silakan Login.',
+        backgroundColor: Colors.green,
       );
 
-      // Sinkronkan email ke form login, tapi password register dibersihkan
+      // Email otomatis dimasukkan ke form login
       loginEmailController.text = email;
+
+      // Membersihkan password setelah registrasi
+      regPasswordController.clear();
+      regKonfirmasiController.clear();
 
       setState(() {
         isLogin = true;
-        regPasswordController.clear();
-        regKonfirmasiController.clear();
+        isPasswordVisible = false;
       });
     } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Gagal daftar: ${e.toString().replaceAll("Exception: ", "")}',
-          ),
-          backgroundColor: Colors.red,
-          duration: const Duration(seconds: 5),
-        ),
+      _showMessage(
+        'Gagal daftar: ${e.toString().replaceAll("Exception: ", "")}',
       );
     } finally {
-      if (mounted) setState(() => isLoading = false);
+      if (mounted) {
+        setState(() {
+          isLoading = false;
+        });
+      }
     }
   }
+
+  // =========================================================
+  // TAMPILAN UTAMA
+  // =========================================================
 
   @override
   Widget build(BuildContext context) {
@@ -304,6 +363,7 @@ class _AuthScreenState extends State<AuthScreen> {
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               const SizedBox(height: 40),
+
               const Text(
                 'SRIMANGANTI',
                 style: TextStyle(
@@ -314,7 +374,10 @@ class _AuthScreenState extends State<AuthScreen> {
                   fontFamily: 'Georgia',
                 ),
               ),
+
               const SizedBox(height: 40),
+
+              // Tab Login dan Register
               Container(
                 height: 50,
                 decoration: BoxDecoration(
@@ -325,7 +388,14 @@ class _AuthScreenState extends State<AuthScreen> {
                   children: [
                     Expanded(
                       child: GestureDetector(
-                        onTap: () => setState(() => isLogin = true),
+                        onTap: isLoading
+                            ? null
+                            : () {
+                                setState(() {
+                                  isLogin = true;
+                                  isPasswordVisible = false;
+                                });
+                              },
                         child: Container(
                           margin: const EdgeInsets.all(4),
                           decoration: BoxDecoration(
@@ -345,9 +415,17 @@ class _AuthScreenState extends State<AuthScreen> {
                         ),
                       ),
                     ),
+
                     Expanded(
                       child: GestureDetector(
-                        onTap: () => setState(() => isLogin = false),
+                        onTap: isLoading
+                            ? null
+                            : () {
+                                setState(() {
+                                  isLogin = false;
+                                  isPasswordVisible = false;
+                                });
+                              },
                         child: Container(
                           margin: const EdgeInsets.all(4),
                           decoration: BoxDecoration(
@@ -370,7 +448,9 @@ class _AuthScreenState extends State<AuthScreen> {
                   ],
                 ),
               ),
+
               const SizedBox(height: 40),
+
               if (isLogin) _buildLoginForm() else _buildRegisterForm(),
             ],
           ),
@@ -379,30 +459,40 @@ class _AuthScreenState extends State<AuthScreen> {
     );
   }
 
+  // =========================================================
+  // FORM LOGIN
+  // =========================================================
+
   Widget _buildLoginForm() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _buildLabel('Email'),
+
         _buildTextField(
           controller: loginEmailController,
           hint: '',
           keyboardType: TextInputType.emailAddress,
         ),
+
         const SizedBox(height: 16),
+
         _buildLabel('Password'),
+
         _buildTextField(
           controller: loginPasswordController,
           hint: '',
           isPassword: true,
         ),
+
         const SizedBox(height: 40),
+
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             if (_isBiometricEnabled) ...[
               GestureDetector(
-                onTap: _loginBiometric,
+                onTap: isLoading ? null : _loginBiometric,
                 child: Container(
                   height: 55,
                   width: 55,
@@ -417,8 +507,10 @@ class _AuthScreenState extends State<AuthScreen> {
                   ),
                 ),
               ),
+
               const SizedBox(width: 16),
             ],
+
             Expanded(
               child: ElevatedButton(
                 onPressed: isLoading ? null : _prosesLogin,
@@ -448,41 +540,70 @@ class _AuthScreenState extends State<AuthScreen> {
     );
   }
 
+  // =========================================================
+  // FORM REGISTER
+  // =========================================================
+
   Widget _buildRegisterForm() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _buildLabel('Nama Lengkap'),
+
         _buildTextField(controller: regNamaController, hint: ''),
+
         const SizedBox(height: 16),
+
         _buildLabel('Email'),
+
         _buildTextField(
           controller: regEmailController,
           hint: '',
           keyboardType: TextInputType.emailAddress,
         ),
+
         const SizedBox(height: 16),
+
         _buildLabel('Nomor WhatsApp'),
+
         _buildTextField(
           controller: regWaController,
           hint: '',
           keyboardType: TextInputType.phone,
         ),
+
         const SizedBox(height: 16),
+
         _buildLabel('Password'),
+
         _buildTextField(
           controller: regPasswordController,
           hint: '',
           isPassword: true,
         ),
+
+        const SizedBox(height: 8),
+
+        const Padding(
+          padding: EdgeInsets.only(left: 4),
+          child: Text(
+            'Password minimal 8 karakter, mengandung huruf besar, huruf kecil, dan angka.',
+            style: TextStyle(fontSize: 11, color: Colors.black54),
+          ),
+        ),
+
         const SizedBox(height: 16),
+
         _buildLabel('Konfirmasi Password'),
+
         _buildTextField(
           controller: regKonfirmasiController,
           hint: '',
           isPassword: true,
         ),
+
         const SizedBox(height: 30),
+
         Center(
           child: ElevatedButton(
             onPressed: isLoading ? null : _prosesRegister,
@@ -510,6 +631,10 @@ class _AuthScreenState extends State<AuthScreen> {
     );
   }
 
+  // =========================================================
+  // KOMPONEN LABEL
+  // =========================================================
+
   Widget _buildLabel(String text) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8.0, left: 4.0),
@@ -524,6 +649,10 @@ class _AuthScreenState extends State<AuthScreen> {
     );
   }
 
+  // =========================================================
+  // KOMPONEN TEXT FIELD
+  // =========================================================
+
   Widget _buildTextField({
     required TextEditingController controller,
     required String hint,
@@ -532,36 +661,46 @@ class _AuthScreenState extends State<AuthScreen> {
   }) {
     return TextFormField(
       controller: controller,
-      obscureText: isPassword ? !isPasswordVisible : false,
+      obscureText: isPassword && !isPasswordVisible,
       keyboardType: keyboardType,
+      autocorrect: !isPassword,
+      enableSuggestions: !isPassword,
       decoration: InputDecoration(
         hintText: hint,
         filled: true,
         fillColor: const Color(0xFFF7F5F0),
+
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 20,
           vertical: 16,
         ),
+
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(20),
           borderSide: const BorderSide(color: Colors.black87, width: 1.0),
         ),
+
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(20),
           borderSide: const BorderSide(color: Colors.black87, width: 1.0),
         ),
+
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(20),
           borderSide: const BorderSide(color: Color(0xFF1A3C2F), width: 2.0),
         ),
+
         suffixIcon: isPassword
             ? IconButton(
                 icon: Icon(
                   isPasswordVisible ? Icons.visibility : Icons.visibility_off,
                   color: Colors.black54,
                 ),
-                onPressed: () =>
-                    setState(() => isPasswordVisible = !isPasswordVisible),
+                onPressed: () {
+                  setState(() {
+                    isPasswordVisible = !isPasswordVisible;
+                  });
+                },
               )
             : null,
       ),

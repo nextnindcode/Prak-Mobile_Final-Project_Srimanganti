@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:http/http.dart' as http;
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 import 'dart:convert';
 
@@ -18,8 +19,6 @@ class _ChatScreenState extends State<ChatScreen> {
   final ScrollController _scrollController = ScrollController();
   final List<Map<String, dynamic>> _messages = [];
   bool _isLoading = false;
-
-  static const String _groqApiKey = 'ISI SENDIRI';
 
   final List<Map<String, String>> _chatHistory = [
     {
@@ -46,7 +45,20 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _kirimPesan() async {
     final text = _controller.text.trim();
+
     if (text.isEmpty || _isLoading) return;
+
+    final apiKey = dotenv.env['GROQ_API_KEY'];
+
+    if (apiKey == null || apiKey.trim().isEmpty) {
+      setState(() {
+        _messages.add({
+          'isUser': false,
+          'text': 'Konfigurasi Groq belum ditemukan. Periksa file .env.',
+        });
+      });
+      return;
+    }
 
     setState(() {
       _messages.add({'isUser': true, 'text': text});
@@ -57,23 +69,30 @@ class _ChatScreenState extends State<ChatScreen> {
     _scrollKeBawah();
 
     try {
+      // Mengambil data jadwal dari Supabase
       String konteksDatabase = "=== DATA JADWAL KERATON ===\n";
+
       try {
         final pagelaran = await SupabaseService().getPagelaran();
+
         if (pagelaran.isEmpty) {
           konteksDatabase += "Data kosong.\n";
         } else {
           for (var p in pagelaran) {
             konteksDatabase +=
-                "- ${p['judul']} | Hari: ${p['hari']} | 09.00-11.00 WIB | WNI: Rp ${p['harga_wni']} | WNA: Rp ${p['harga_wna']}\n";
+                "- ${p['judul']} | Hari: ${p['hari']} "
+                "| 09.00-11.00 WIB "
+                "| WNI: Rp ${p['harga_wni']} "
+                "| WNA: Rp ${p['harga_wna']}\n";
           }
         }
       } catch (e) {
-        konteksDatabase += "Gagal load database.\n";
+        konteksDatabase += "Data jadwal sementara tidak tersedia.\n";
+        debugPrint("Error Supabase: $e");
       }
 
       final now = DateTime.now();
-      // Daftar nama hari dalam bahasa Indonesia (1 = Senin, 7 = Minggu)
+
       const listHari = [
         'Senin',
         'Selasa',
@@ -83,6 +102,7 @@ class _ChatScreenState extends State<ChatScreen> {
         'Sabtu',
         'Minggu',
       ];
+
       final hariIni = listHari[now.weekday - 1];
       final tanggalIni = "${now.day}-${now.month}-${now.year}";
 
@@ -96,52 +116,87 @@ $konteksDatabase
 PERTANYAAN USER: "$text"
 
 ATURAN JAWAB:
-1. Jawab dengan gaya Gen Z yang asik.
-2. Jika user tanya jadwal "hari ini", COCOKKAN dengan INFORMASI HARI INI di atas, lalu cari jadwal yang harinya sama di DATA JADWAL KERATON.
-3. Jika user tanya jadwal/harga, cari di data. Jangan ngarang!
+1. Jawab menggunakan bahasa Indonesia santai dan ramah.
+2. Jika user bertanya jadwal hari ini, cocokkan dengan hari dan tanggal saat ini.
+3. Jika user bertanya jadwal atau harga, gunakan data database.
+4. Jangan mengarang informasi yang tidak tersedia.
+5. Arahkan pertanyaan di luar topik kembali ke informasi Keraton Yogyakarta.
 """;
 
-      // Masukkan pesan user ke history
+      final historyForRequest = [
+        ..._chatHistory,
+        {'role': 'user', 'content': promptLengkap},
+      ];
+
+      final response = await http
+          .post(
+            Uri.parse('https://api.groq.com/openai/v1/chat/completions'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $apiKey',
+            },
+            body: jsonEncode({
+              'model': 'openai/gpt-oss-120b',
+              'messages': historyForRequest,
+              'max_completion_tokens': 1024,
+              'temperature': 0.7,
+            }),
+          )
+          .timeout(const Duration(seconds: 45));
+
+      final responseData = jsonDecode(response.body);
+
+      if (response.statusCode != 200) {
+        final errorMessage = responseData['error']?['message'] ?? response.body;
+
+        throw Exception('Groq API (${response.statusCode}): $errorMessage');
+      }
+
+      if (responseData['choices'] == null ||
+          (responseData['choices'] as List).isEmpty) {
+        throw Exception('Groq tidak memberikan jawaban.');
+      }
+
+      final botReply = responseData['choices'][0]['message']['content']
+          ?.toString()
+          .trim();
+
+      if (botReply == null || botReply.isEmpty) {
+        throw Exception('Jawaban AI kosong.');
+      }
+
+      // Simpan percakapan agar konteks tetap terjaga
       _chatHistory.add({'role': 'user', 'content': promptLengkap});
 
-      final response = await http.post(
-        Uri.parse('https://api.groq.com/openai/v1/chat/completions'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $_groqApiKey',
-        },
-        body: jsonEncode({
-          'model': 'openai/gpt-oss-120b',
-          'messages': _chatHistory,
-        }),
-      );
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        final botReply = data['choices'][0]['message']['content'];
-
-        // Masukkan balasan bot ke history biar nyambung
-        _chatHistory.add({'role': 'assistant', 'content': botReply});
-
-        if (!mounted) return;
-        setState(() {
-          _messages.add({'isUser': false, 'text': botReply});
-          _isLoading = false;
-        });
-      } else {
-        throw Exception('HTTP ${response.statusCode}: ${response.body}');
-      }
-    } catch (e) {
-      debugPrint("================ ERROR GROQ ================");
-      debugPrint(e.toString());
-      debugPrint("============================================");
+      _chatHistory.add({'role': 'assistant', 'content': botReply});
 
       if (!mounted) return;
+
       setState(() {
-        _messages.add({'isUser': false, 'text': '❌ **Error Sistem:**\n\n$e'});
+        _messages.add({'isUser': false, 'text': botReply});
+        _isLoading = false;
+      });
+    } catch (e) {
+      debugPrint("ERROR GROQ: $e");
+
+      if (!mounted) return;
+
+      String pesanError;
+
+      if (e.toString().contains('TimeoutException')) {
+        pesanError = 'Koneksi ke AI terlalu lama. Coba kirim pesan lagi.';
+      } else {
+        pesanError =
+            'Maaf, Srimanganti AI sedang mengalami kendala.\n\n'
+            '$e';
+      }
+
+      setState(() {
+        _messages.add({'isUser': false, 'text': pesanError});
         _isLoading = false;
       });
     }
+
     _scrollKeBawah();
   }
 

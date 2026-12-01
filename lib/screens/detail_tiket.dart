@@ -29,10 +29,16 @@ String _formatPrice(int idr, _Currency c, Map<String, double> idrRates) {
       decimalDigits: 0,
     ).format(idr);
   }
-  String code = c.name.toUpperCase();
-  double rate = idrRates[code] ?? 1.0;
-  if (rate == 0) rate = 1.0;
-  double finalAmount = idr * rate;
+
+  final code = c.name.toUpperCase();
+  final rate = idrRates[code];
+
+  // Jika kurs tidak tersedia, jangan gunakan nilai pengganti 1.0
+  if (rate == null || rate <= 0 || !rate.isFinite) {
+    return 'Kurs tidak tersedia';
+  }
+
+  final finalAmount = idr * rate;
 
   switch (c) {
     case _Currency.usd:
@@ -41,18 +47,21 @@ String _formatPrice(int idr, _Currency c, Map<String, double> idrRates) {
         symbol: '\$',
         decimalDigits: 2,
       ).format(finalAmount);
+
     case _Currency.eur:
       return NumberFormat.currency(
         locale: 'en_US',
         symbol: '€',
         decimalDigits: 2,
       ).format(finalAmount);
+
     case _Currency.jpy:
       return NumberFormat.currency(
         locale: 'en_US',
         symbol: '¥',
         decimalDigits: 0,
       ).format(finalAmount);
+
     default:
       return '';
   }
@@ -126,12 +135,32 @@ class _ShowDetailScreenState extends State<ShowDetailScreen> {
   }
 
   Future<void> _muatRingkasanAI() async {
+    if (_isLoadingAI) return;
+
     setState(() => _isLoadingAI = true);
-    final hasil = await SupabaseService().generateRingkasanAI(widget.title);
-    setState(() {
-      _teksRingkasanAI = hasil;
-      _isLoadingAI = false;
-    });
+
+    try {
+      final hasil = await SupabaseService().generateRingkasanAI(widget.title);
+
+      if (!mounted) return;
+
+      setState(() {
+        _teksRingkasanAI = hasil;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _teksRingkasanAI =
+            'Gagal memuat ringkasan ulasan. Silakan coba kembali.';
+      });
+
+      debugPrint('ERROR DETAIL RINGKASAN: $e');
+    } finally {
+      if (mounted) {
+        setState(() => _isLoadingAI = false);
+      }
+    }
   }
 
   String get _categoryName =>
@@ -461,11 +490,19 @@ class _ShowDetailScreenState extends State<ShowDetailScreen> {
             ),
           ],
 
-          if (_currency != _Currency.idr && _idrRates.isNotEmpty) ...[
+          if (_currency != _Currency.idr) ...[
             const SizedBox(height: 10),
             Text(
-              'Kurs real-time bersumber dari penyedia kurs publik. Pembayaran tetap dalam Rupiah.',
-              style: const TextStyle(fontSize: 11, color: _kMuted, height: 1.4),
+              _idrRates.containsKey(_currency.name.toUpperCase())
+                  ? 'Kurs diperoleh dari penyedia kurs publik. Pembayaran tetap dilakukan dalam Rupiah.'
+                  : 'Kurs tidak tersedia. Silakan coba kembali atau gunakan IDR.',
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.4,
+                color: _idrRates.containsKey(_currency.name.toUpperCase())
+                    ? _kMuted
+                    : Colors.red.shade700,
+              ),
             ),
           ],
         ],

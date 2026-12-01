@@ -674,5 +674,3 @@ const String contractAbi = '''
 	}
 ]
 ''';
-
-const String contractAddress = 'ISI KONTRAK REMIX';

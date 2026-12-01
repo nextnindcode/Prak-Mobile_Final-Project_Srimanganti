@@ -1,21 +1,27 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-
-import 'dart:async';
 
 import 'main_navigation_screen.dart';
 
 class PaymentScreen extends StatefulWidget {
   final int totalAmount;
+  final Future<void> Function() onPaymentConfirmed;
 
-  const PaymentScreen({super.key, required this.totalAmount});
+  const PaymentScreen({
+    super.key,
+    required this.totalAmount,
+    required this.onPaymentConfirmed,
+  });
 
   @override
   State<PaymentScreen> createState() => _PaymentScreenState();
 }
 
 class _PaymentScreenState extends State<PaymentScreen> {
-  late Timer _timer;
+  Timer? _timer;
+
   int _secondsRemaining = 15 * 60;
   bool _isLoading = false;
 
@@ -27,24 +33,33 @@ class _PaymentScreenState extends State<PaymentScreen> {
 
   void startTimer() {
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+
       if (_secondsRemaining > 0) {
-        setState(() => _secondsRemaining--);
+        setState(() {
+          _secondsRemaining--;
+        });
       } else {
-        _timer.cancel();
+        timer.cancel();
       }
     });
   }
 
   @override
   void dispose() {
-    _timer.cancel();
+    _timer?.cancel();
     super.dispose();
   }
 
   String get _formattedTime {
-    int minutes = _secondsRemaining ~/ 60;
-    int seconds = _secondsRemaining % 60;
-    return '${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
+    final minutes = _secondsRemaining ~/ 60;
+    final seconds = _secondsRemaining % 60;
+
+    return '${minutes.toString().padLeft(2, '0')}:'
+        '${seconds.toString().padLeft(2, '0')}';
   }
 
   String _formatRupiah(int amount) {
@@ -53,6 +68,77 @@ class _PaymentScreenState extends State<PaymentScreen> {
       symbol: 'Rp ',
       decimalDigits: 0,
     ).format(amount);
+  }
+
+  Future<void> _konfirmasiPembayaran() async {
+    if (_isLoading || _secondsRemaining <= 0) return;
+
+    setState(() {
+      _isLoading = true;
+    });
+
+    try {
+      // Simulasi proses pemeriksaan pembayaran QRIS.
+      await Future.delayed(const Duration(seconds: 1));
+
+      // Simpan tiket ke Supabase melalui callback CheckoutScreen.
+      await widget.onPaymentConfirmed();
+
+      if (!mounted) return;
+
+      _timer?.cancel();
+
+      setState(() {
+        _isLoading = false;
+      });
+
+      await showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) {
+          return AlertDialog(
+            title: const Text('Pembayaran Berhasil'),
+            content: const Text(
+              'Tiket kamu sudah aktif dan tersimpan '
+              'di menu "Tiket Saya".',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(dialogContext);
+
+                  Navigator.pushAndRemoveUntil(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) =>
+                          const MainNavigationScreen(initialIndex: 1),
+                    ),
+                    (route) => false,
+                  );
+                },
+                child: const Text(
+                  'Lihat Tiket',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          );
+        },
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _isLoading = false;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal menyimpan tiket: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
   }
 
   @override
@@ -64,7 +150,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back, color: Colors.black87),
-          onPressed: () => Navigator.pop(context),
+          onPressed: _isLoading ? null : () => Navigator.pop(context),
         ),
         title: const Text(
           'Pembayaran',
@@ -101,7 +187,9 @@ class _PaymentScreenState extends State<PaymentScreen> {
                 borderRadius: BorderRadius.circular(20),
               ),
               child: Text(
-                'Selesaikan dalam $_formattedTime',
+                _secondsRemaining > 0
+                    ? 'Selesaikan dalam $_formattedTime'
+                    : 'Waktu pembayaran telah habis',
                 style: const TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.bold,
@@ -187,52 +275,18 @@ class _PaymentScreenState extends State<PaymentScreen> {
             _buildInstruction(2, 'Pindai kode di atas dan cek nominalnya.'),
             _buildInstruction(
               3,
-              'Setelah pembayaran berhasil, klik tombol di bawah untuk melihat tiket.',
+              'Setelah pembayaran berhasil, klik tombol di bawah '
+              'untuk melihat tiket.',
             ),
             const SizedBox(height: 40),
             ElevatedButton(
-              onPressed: _isLoading
+              onPressed: _isLoading || _secondsRemaining <= 0
                   ? null
-                  : () async {
-                      setState(() => _isLoading = true);
-                      await Future.delayed(const Duration(seconds: 1));
-                      if (!mounted) return;
-                      setState(() => _isLoading = false);
-
-                      showDialog(
-                        context: context,
-                        barrierDismissible: false,
-                        builder: (context) => AlertDialog(
-                          title: const Text('Pembayaran Berhasil'),
-                          content: const Text(
-                            'Tiket kamu sudah aktif dan tersimpan di menu "Tiket Saya".',
-                          ),
-                          actions: [
-                            TextButton(
-                              onPressed: () {
-                                Navigator.pushAndRemoveUntil(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (context) =>
-                                        const MainNavigationScreen(
-                                          initialIndex: 1,
-                                        ),
-                                  ),
-                                  (route) => false,
-                                );
-                              },
-                              child: const Text(
-                                'Lihat Tiket',
-                                style: TextStyle(fontWeight: FontWeight.bold),
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
+                  : _konfirmasiPembayaran,
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF1A3C34),
                 foregroundColor: Colors.white,
+                disabledBackgroundColor: Colors.grey,
                 minimumSize: const Size(double.infinity, 55),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
@@ -240,16 +294,18 @@ class _PaymentScreenState extends State<PaymentScreen> {
               ),
               child: _isLoading
                   ? const SizedBox(
-                      height: 20,
                       width: 20,
+                      height: 20,
                       child: CircularProgressIndicator(
                         color: Colors.white,
                         strokeWidth: 2,
                       ),
                     )
-                  : const Text(
-                      'Cek Status Pembayaran',
-                      style: TextStyle(
+                  : Text(
+                      _secondsRemaining <= 0
+                          ? 'Waktu Pembayaran Habis'
+                          : 'Cek Status Pembayaran',
+                      style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
                       ),

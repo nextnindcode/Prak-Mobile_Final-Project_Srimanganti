@@ -94,59 +94,9 @@ class _AboutDeveloperScreenState extends State<AboutDeveloperScreen> {
                   ],
                 ),
                 const SizedBox(height: 16),
-                _buildMemberCard('Alvina Kumala Budiastuti', '124240046'),
-                const SizedBox(height: 8),
-                _buildMemberCard('Dhiara Ayu Nasta', '124240185'),
+                _buildMemberCard('Anindya Zahir Adianputri', '124240113'),
                 const SizedBox(height: 8),
                 _buildMemberCard('Nurisshifa Alfiyana', '124240186'),
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
-
-          // KESAN & PESAN
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: const Color(0xFF0B3D2E),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Row(
-                  children: [
-                    Icon(Icons.star, color: Color(0xFFE6D5B8), size: 14),
-                    SizedBox(width: 6),
-                    Text(
-                      'CATATAN REFLEKSI PROYEK AKHIR',
-                      style: TextStyle(
-                        color: Color(0xFFE6D5B8),
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Kesan & Pesan Kuliah Pemrograman Aplikasi Mobile (PAM)',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  '"Jujur, ngerjain proyek ini bikin jam tidur kami berkurang dan sering begadang. Banyak revisi dan error yang bikin pusing. Tapi dari proses ini kami jadi tahu hal-hal yang sebelumnya nggak kami ngerti. Kami jadi tau gimana cara bikin aplikasi. Pokoknya, ini pengalaman yang bikin capek tapi kami jadi tau banyak hal baru."',
-                  style: TextStyle(
-                    color: Colors.white70,
-                    fontSize: 12,
-                    fontStyle: FontStyle.italic,
-                    height: 1.5,
-                  ),
-                ),
               ],
             ),
           ),

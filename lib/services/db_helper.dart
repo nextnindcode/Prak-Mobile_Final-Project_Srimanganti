@@ -3,13 +3,16 @@ import 'package:path/path.dart';
 
 class DBHelper {
   static final DBHelper _instance = DBHelper._internal();
+
   factory DBHelper() => _instance;
+
   DBHelper._internal();
 
   static Database? _database;
 
   Future<Database> get database async {
     if (_database != null) return _database!;
+
     _database = await _initDB('srimanganti.db');
     return _database!;
   }
@@ -18,15 +21,15 @@ class DBHelper {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, filePath);
 
-    // Naik ke versi 5: Paksa drop tabel biar kolom 'kewarganegaraan' kebuat
     return await openDatabase(
       path,
-      version: 5, 
+      version: 5,
       onCreate: _createDB,
       onUpgrade: (db, oldVersion, newVersion) async {
         await db.execute('DROP TABLE IF EXISTS users');
         await db.execute('DROP TABLE IF EXISTS sesi');
         await db.execute('DROP TABLE IF EXISTS pagelaran_cache');
+
         await _createDB(db, newVersion);
       },
     );
@@ -51,7 +54,6 @@ class DBHelper {
       )
     ''');
 
-    // TAMBAHAN KOLOM KEWARGANEGARAAN
     await db.execute('''
       CREATE TABLE users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -64,52 +66,59 @@ class DBHelper {
     ''');
   }
 
-  // ==========================================
   // FUNGSI SESI
-  // ==========================================
+
   Future<void> simpanSesi(String email) async {
     final db = await database;
+
     await db.delete('sesi');
     await db.insert('sesi', {'email': email});
   }
 
   Future<String?> getSesi() async {
     final db = await database;
+
     final result = await db.query('sesi', limit: 1);
+
     if (result.isNotEmpty) {
       return result.first['email'] as String;
     }
+
     return null;
   }
 
   Future<void> hapusSesi() async {
     final db = await database;
+
     await db.delete('sesi');
   }
 
-  // ==========================================
   // FUNGSI USER
-  // ==========================================
+
   Future<Map<String, dynamic>?> getUserByEmail(String email) async {
     final db = await database;
+
     final result = await db.query(
       'users',
       where: 'email = ?',
       whereArgs: [email],
     );
+
     if (result.isNotEmpty) {
       return result.first;
     }
+
     return null;
   }
 
-  // ==========================================
-  // FUNGSI CACHE PAGELARAN (OPSIONAL)
-  // ==========================================
+  // FUNGSI CACHE PAGELARAN
+
   Future<void> simpanCachePagelaran(List<Map<String, dynamic>> data) async {
     final db = await database;
     final batch = db.batch();
+
     batch.delete('pagelaran_cache');
+
     for (var item in data) {
       batch.insert('pagelaran_cache', {
         'id': item['id'],
@@ -120,11 +129,13 @@ class DBHelper {
         'harga_wna': item['harga_wna'],
       });
     }
+
     await batch.commit(noResult: true);
   }
 
   Future<List<Map<String, dynamic>>> getCachePagelaran() async {
     final db = await database;
+
     return await db.query('pagelaran_cache');
   }
 }

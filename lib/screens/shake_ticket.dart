@@ -53,6 +53,13 @@ class ShakeDetector {
     });
   }
 
+  void stop() {
+    _sub?.cancel();
+    _sub = null;
+    _spikes = 0;
+    _windowStart = null;
+  }
+
   void dispose() {
     _sub?.cancel();
     _sub = null;
@@ -67,19 +74,42 @@ class ShakeTicketHandler {
   final BuildContext Function() getContext;
   final Future<List<Map<String, dynamic>>> Function() loadTiket;
   late final ShakeDetector _detector;
-  bool _busy = false;
 
-  void start() => _detector.start();
-  void dispose() => _detector.dispose();
+  bool _busy = false;
+  bool _isActive = false;
+
+  void start() {
+    if (_isActive) return;
+
+    _isActive = true;
+    _detector.start();
+  }
+
+  void stop() {
+    _isActive = false;
+    _detector.stop();
+  }
+
+  void dispose() {
+    stop();
+  }
 
   Future<void> _handleShake() async {
-    if (_busy) return;
+    if (!_isActive || _busy) return;
+
     _busy = true;
+
     try {
       HapticFeedback.mediumImpact();
+
       final semua = await loadTiket();
+
+      // Abaikan hasil jika pengguna sudah berpindah tab.
+      if (!_isActive) return;
+
       final tiket = _filterAkanDatang(semua);
       final ctx = getContext();
+
       if (!ctx.mounted) return;
 
       if (tiket.isEmpty) {
@@ -106,7 +136,8 @@ class ShakeTicketHandler {
       );
     } catch (e) {
       final ctx = getContext();
-      if (ctx.mounted) {
+
+      if (_isActive && ctx.mounted) {
         ScaffoldMessenger.of(ctx).showSnackBar(
           const SnackBar(content: Text('Gagal memuat tiket. Coba lagi.')),
         );

@@ -1,14 +1,13 @@
-import 'package:flutter/material.dart';
-
 import 'dart:ui';
 
+import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../services/db_helper.dart';
 import '../services/supabase_service.dart';
 import 'auth_screen.dart';
-import 'about_developer_screen.dart'; // <-- IMPORT HALAMAN BARU
+import 'about_developer_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -20,6 +19,7 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   bool isBlurred = false;
   String activeModal = '';
+  bool _isProcessing = false;
 
   String namaLengkap = 'Memuat...';
   String emailUser = 'Memuat...';
@@ -46,95 +46,179 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _loadUserData();
   }
 
+  @override
+  void dispose() {
+    nameController.dispose();
+    emailController.dispose();
+    waController.dispose();
+    oldPassController.dispose();
+    newPassController.dispose();
+    super.dispose();
+  }
+
+  void _showMessage(String message, {bool isError = false}) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: isError ? Colors.red : Colors.green,
+      ),
+    );
+  }
+
+  void _closeLoadingDialog() {
+    if (!mounted) return;
+
+    Navigator.of(context, rootNavigator: true).pop();
+  }
+
+  Future<void> _showLoadingDialog() async {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator()),
+    );
+  }
+
+  void _closeModal() {
+    if (!mounted) return;
+
+    setState(() {
+      isBlurred = false;
+      activeModal = '';
+    });
+  }
+
   Future<void> _loadUserData() async {
-    final email = await DBHelper().getSesi();
-    if (email != null) {
+    try {
+      final email = await DBHelper().getSesi();
+
+      if (email == null || email.isEmpty) {
+        if (!mounted) return;
+        setState(() {
+          namaLengkap = 'User';
+          emailUser = '-';
+          waUser = '-';
+        });
+        return;
+      }
+
       final prefs = await SharedPreferences.getInstance();
-      bool isBioEnabled = prefs.getBool('biometric_enabled') ?? false;
+      final isBioEnabled = prefs.getBool('biometric_enabled') ?? false;
 
       try {
         final supabaseUser = await SupabaseService().getUserProfile(email);
 
         if (supabaseUser != null) {
+          final nama = supabaseUser['nama_lengkap']?.toString() ?? 'User';
+          final emailData = supabaseUser['email']?.toString() ?? email;
+          final wa = supabaseUser['no_whatsapp']?.toString() ?? '-';
+
+          if (!mounted) return;
+
           setState(() {
-            namaLengkap = supabaseUser['nama_lengkap'] ?? 'User';
-            emailUser = supabaseUser['email'] ?? email;
-            waUser = supabaseUser['no_whatsapp'] ?? '-';
+            namaLengkap = nama;
+            emailUser = emailData;
+            waUser = wa;
             _isBiometricEnabled = isBioEnabled;
 
-            nameController.text = namaLengkap;
-            emailController.text = emailUser;
-            waController.text = waUser;
+            nameController.text = nama;
+            emailController.text = emailData;
+            waController.text = wa;
           });
 
+          // Simpan data profil saja di SQLite.
+          // Password tidak disimpan secara lokal.
           final db = await DBHelper().database;
+
           await db.update(
             'users',
-            {'nama_lengkap': namaLengkap, 'no_whatsapp': waUser},
+            {'nama_lengkap': nama, 'no_whatsapp': wa, 'password': null},
             where: 'email = ?',
             whereArgs: [email],
           );
         } else {
-          _loadFromLocal(email, isBioEnabled);
+          await _loadFromLocal(email, isBioEnabled);
         }
       } catch (e) {
-        _loadFromLocal(email, isBioEnabled);
+        debugPrint('Gagal mengambil profil online: $e');
+        await _loadFromLocal(email, isBioEnabled);
       }
 
-      final url = await SupabaseService().getFotoProfilUrl(email);
-      if (mounted) {
+      try {
+        final url = await SupabaseService().getFotoProfilUrl(email);
+
+        if (!mounted) return;
+
         setState(() {
           fotoProfilUrl = url;
         });
+      } catch (e) {
+        debugPrint('Gagal mengambil foto profil: $e');
       }
+    } catch (e) {
+      debugPrint('Gagal memuat data pengguna: $e');
     }
-    _loadStatistik();
+
+    await _loadStatistik();
   }
 
   Future<void> _loadFromLocal(String email, bool isBioEnabled) async {
-    final user = await DBHelper().getUserByEmail(email);
-    if (user != null && mounted) {
-      setState(() {
-        namaLengkap = user['nama_lengkap'] ?? 'User';
-        emailUser = user['email'] ?? '-';
-        waUser = user['no_whatsapp'] ?? '-';
-        _isBiometricEnabled = isBioEnabled;
+    try {
+      final user = await DBHelper().getUserByEmail(email);
 
-        nameController.text = namaLengkap;
-        emailController.text = emailUser;
-        waController.text = waUser;
-      });
+      if (user != null && mounted) {
+        setState(() {
+          namaLengkap = user['nama_lengkap']?.toString() ?? 'User';
+          emailUser = user['email']?.toString() ?? email;
+          waUser = user['no_whatsapp']?.toString() ?? '-';
+
+          _isBiometricEnabled = isBioEnabled;
+
+          nameController.text = namaLengkap;
+          emailController.text = emailUser;
+          waController.text = waUser;
+        });
+      }
+    } catch (e) {
+      debugPrint('Gagal memuat profil lokal: $e');
     }
   }
 
   Future<void> _toggleBiometric(bool value) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('biometric_enabled', value);
-    setState(() {
-      _isBiometricEnabled = value;
-    });
+    try {
+      final prefs = await SharedPreferences.getInstance();
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          value ? 'Fitur Biometrik diaktifkan!' : 'Fitur Biometrik dimatikan.',
-        ),
-        backgroundColor: value ? Colors.green : Colors.orange,
-      ),
-    );
+      await prefs.setBool('biometric_enabled', value);
+
+      if (!mounted) return;
+
+      setState(() {
+        _isBiometricEnabled = value;
+      });
+
+      _showMessage(
+        value ? 'Fitur Biometrik diaktifkan!' : 'Fitur Biometrik dimatikan.',
+      );
+    } catch (e) {
+      _showMessage('Gagal mengubah pengaturan biometrik: $e', isError: true);
+    }
   }
 
   Future<void> _loadStatistik() async {
-    final prefs = await SharedPreferences.getInstance();
-    int level = prefs.getInt('level_games') ?? 1;
-
-    int tiketAktif = 0;
-    int tiketSelesai = 0;
-
     try {
+      final prefs = await SharedPreferences.getInstance();
+      final level = prefs.getInt('level_games') ?? 1;
+
+      int tiketAktif = 0;
+      int tiketSelesai = 0;
+
       final email = await DBHelper().getSesi();
+
       if (email != null && email.isNotEmpty) {
         final data = await SupabaseService().getHistoryTiket(email);
+
         for (var item in data) {
           if (item['status'] == 'Aktif') {
             tiketAktif++;
@@ -143,16 +227,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
           }
         }
       }
-    } catch (e) {
-      debugPrint("Gagal load statistik: $e");
-    }
 
-    if (!mounted) return;
-    setState(() {
-      _levelGames = level;
-      _tiketSiapDigunakan = tiketAktif;
-      _pentasDitonton = tiketSelesai;
-    });
+      if (!mounted) return;
+
+      setState(() {
+        _levelGames = level;
+        _tiketSiapDigunakan = tiketAktif;
+        _pentasDitonton = tiketSelesai;
+      });
+    } catch (e) {
+      debugPrint('Gagal memuat statistik: $e');
+    }
   }
 
   Future<void> _gantiFoto() async {
@@ -161,159 +246,278 @@ class _ProfileScreenState extends State<ProfileScreen> {
         source: ImageSource.gallery,
         imageQuality: 50,
       );
-      if (image != null) {
-        setState(() => isBlurred = true);
 
-        final email = await DBHelper().getSesi();
-        if (email == null) return;
+      if (image == null) return;
 
-        final newUrl = await SupabaseService().uploadFotoProfil(
-          email,
-          image.path,
-        );
+      final email = await DBHelper().getSesi();
 
-        if (newUrl != null) {
-          setState(() {
-            fotoProfilUrl = newUrl;
-            isBlurred = false;
-          });
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Foto profil berhasil diubah!'),
-              backgroundColor: Colors.green,
-            ),
-          );
-        } else {
-          setState(() => isBlurred = false);
-          throw Exception("Gagal upload");
-        }
-      }
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => isBlurred = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Gagal mengambil foto: $e'),
-          backgroundColor: Colors.red,
-        ),
-      );
-    }
-  }
-
-  Future<void> _simpanIdentitas() async {
-    setState(() => isBlurred = false);
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const Center(child: CircularProgressIndicator()),
-    );
-
-    try {
-      final db = await DBHelper().database;
-      await db.update(
-        'users',
-        {'nama_lengkap': nameController.text, 'no_whatsapp': waController.text},
-        where: 'email = ?',
-        whereArgs: [emailUser],
-      );
-
-      await SupabaseService().updateProfile(
-        email: emailUser,
-        nama: nameController.text,
-        noWa: waController.text,
-      );
-
-      setState(() {
-        namaLengkap = nameController.text;
-        waUser = waController.text;
-      });
-
-      if (!mounted) return;
-      Navigator.pop(context);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Data diri berhasil diperbarui di Lokal & Online!'),
-          backgroundColor: Colors.green,
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      Navigator.pop(context);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Gagal update: $e'),
-          backgroundColor: Colors.red,
-        ),
-      );
-    }
-  }
-
-  Future<void> _simpanPassword() async {
-    setState(() => isBlurred = false);
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const Center(child: CircularProgressIndicator()),
-    );
-
-    try {
-      final db = await DBHelper().database;
-      final result = await db.query(
-        'users',
-        where: 'email = ? AND password = ?',
-        whereArgs: [emailUser, oldPassController.text],
-      );
-
-      if (result.isEmpty) {
-        if (!mounted) return;
-        Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Kata sandi lama salah!'),
-            backgroundColor: Colors.red,
-          ),
+      if (email == null || email.isEmpty) {
+        _showMessage(
+          'Sesi pengguna tidak ditemukan. Silakan login ulang.',
+          isError: true,
         );
         return;
       }
 
+      if (!mounted) return;
+
+      setState(() {
+        isBlurred = true;
+      });
+
+      final newUrl = await SupabaseService().uploadFotoProfil(
+        email,
+        image.path,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        isBlurred = false;
+      });
+
+      if (newUrl != null) {
+        setState(() {
+          fotoProfilUrl = newUrl;
+        });
+
+        _showMessage('Foto profil berhasil diubah!');
+      } else {
+        _showMessage('Gagal mengunggah foto profil.', isError: true);
+      }
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        isBlurred = false;
+      });
+
+      _showMessage('Gagal mengambil foto: $e', isError: true);
+    }
+  }
+
+  Future<void> _simpanIdentitas() async {
+    if (_isProcessing) return;
+
+    final nama = nameController.text.trim();
+    final wa = waController.text.trim();
+
+    if (nama.isEmpty || wa.isEmpty) {
+      _showMessage('Nama dan nomor WhatsApp harus diisi.', isError: true);
+      return;
+    }
+
+    setState(() {
+      _isProcessing = true;
+    });
+
+    await _showLoadingDialog();
+
+    try {
+      // Perbarui data online terlebih dahulu.
+      await SupabaseService().updateProfile(
+        email: emailUser,
+        nama: nama,
+        noWa: wa,
+      );
+
+      // Simpan data identitas ke SQLite.
+      final db = await DBHelper().database;
+
       await db.update(
         'users',
-        {'password': newPassController.text},
+        {'nama_lengkap': nama, 'no_whatsapp': wa, 'password': null},
         where: 'email = ?',
         whereArgs: [emailUser],
       );
 
+      if (!mounted) return;
+
+      _closeLoadingDialog();
+
+      setState(() {
+        namaLengkap = nama;
+        waUser = wa;
+        isBlurred = false;
+        activeModal = '';
+      });
+
+      _showMessage('Data diri berhasil diperbarui!');
+    } catch (e) {
+      if (!mounted) return;
+
+      _closeLoadingDialog();
+
+      _showMessage('Gagal memperbarui data: $e', isError: true);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isProcessing = false;
+        });
+      }
+    }
+  }
+
+  bool _isPasswordStrong(String password) {
+    final hasMinLength = password.length >= 8;
+    final hasUppercase = RegExp(r'[A-Z]').hasMatch(password);
+    final hasLowercase = RegExp(r'[a-z]').hasMatch(password);
+    final hasNumber = RegExp(r'[0-9]').hasMatch(password);
+
+    return hasMinLength && hasUppercase && hasLowercase && hasNumber;
+  }
+
+  Future<void> _simpanPassword() async {
+    if (_isProcessing) return;
+
+    final oldPassword = oldPassController.text;
+    final newPassword = newPassController.text;
+
+    if (oldPassword.isEmpty || newPassword.isEmpty) {
+      _showMessage('Semua kolom password harus diisi.', isError: true);
+      return;
+    }
+
+    if (!_isPasswordStrong(newPassword)) {
+      _showMessage(
+        'Password baru minimal 8 karakter, mengandung huruf besar, huruf kecil, dan angka.',
+        isError: true,
+      );
+      return;
+    }
+
+    if (oldPassword == newPassword) {
+      _showMessage(
+        'Password baru harus berbeda dari password lama.',
+        isError: true,
+      );
+      return;
+    }
+
+    setState(() {
+      _isProcessing = true;
+    });
+
+    await _showLoadingDialog();
+
+    try {
+      // Verifikasi password lama ke Supabase.
+      // Tidak menggunakan password dari SQLite.
+      final isValid = await SupabaseService().cekLoginOnline(
+        emailUser,
+        oldPassword,
+      );
+
+      if (!isValid) {
+        throw Exception('Password lama tidak sesuai.');
+      }
+
+      // Perbarui password melalui service Supabase.
       await SupabaseService().updatePassword(
         email: emailUser,
-        newPassword: newPassController.text,
+        newPassword: newPassword,
+      );
+
+      // Pastikan SQLite tidak menyimpan password.
+      final db = await DBHelper().database;
+
+      await db.update(
+        'users',
+        {'password': null},
+        where: 'email = ?',
+        whereArgs: [emailUser],
       );
 
       oldPassController.clear();
       newPassController.clear();
 
       if (!mounted) return;
-      Navigator.pop(context);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Kata sandi berhasil diubah!'),
-          backgroundColor: Colors.green,
-        ),
-      );
+
+      _closeLoadingDialog();
+
+      setState(() {
+        isBlurred = false;
+        activeModal = '';
+      });
+
+      _showMessage('Kata sandi berhasil diubah!');
     } catch (e) {
       if (!mounted) return;
-      Navigator.pop(context);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Gagal update password: $e'),
-          backgroundColor: Colors.red,
-        ),
-      );
+
+      _closeLoadingDialog();
+
+      final errorMessage = e.toString().replaceAll('Exception: ', '');
+
+      _showMessage('Gagal mengubah password: $errorMessage', isError: true);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isProcessing = false;
+        });
+      }
     }
   }
 
-  @override
-  void dispose() {
-    super.dispose();
+  Future<void> _logout() async {
+    if (_isProcessing) return;
+
+    setState(() {
+      _isProcessing = true;
+    });
+
+    try {
+      // Hapus sesi login lokal.
+      await DBHelper().hapusSesi();
+
+      if (!mounted) return;
+
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (context) => const AuthScreen()),
+        (route) => false,
+      );
+    } catch (e) {
+      _showMessage('Gagal keluar dari akun: $e', isError: true);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isProcessing = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _resetDataLokal() async {
+    if (_isProcessing) return;
+
+    setState(() {
+      _isProcessing = true;
+    });
+
+    try {
+      await DBHelper().hapusSesi();
+
+      final db = await DBHelper().database;
+      await db.delete('users');
+
+      if (!mounted) return;
+
+      _showMessage('Cache lokal berhasil dihapus. Silakan login ulang.');
+
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (context) => const AuthScreen()),
+        (route) => false,
+      );
+    } catch (e) {
+      _showMessage('Gagal menghapus data lokal: $e', isError: true);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isProcessing = false;
+        });
+      }
+    }
   }
 
   @override
@@ -376,6 +580,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ],
                   ),
                 ),
+
                 Expanded(
                   child: RefreshIndicator(
                     onRefresh: _loadUserData,
@@ -445,7 +650,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   ),
                                 ],
                               ),
+
                               const SizedBox(height: 12),
+
                               Text(
                                 namaLengkap,
                                 textAlign: TextAlign.center,
@@ -455,7 +662,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   color: Color(0xFF0B3D2E),
                                 ),
                               ),
+
                               const SizedBox(height: 8),
+
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 14,
@@ -474,9 +683,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   ),
                                 ),
                               ),
+
                               const SizedBox(height: 16),
                               const Divider(),
                               const SizedBox(height: 8),
+
                               Row(
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceAround,
@@ -499,6 +710,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ],
                           ),
                         ),
+
                         const SizedBox(height: 24),
 
                         const Text(
@@ -509,7 +721,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             letterSpacing: 0.5,
                           ),
                         ),
+
                         const SizedBox(height: 12),
+
                         Container(
                           decoration: BoxDecoration(
                             color: const Color(0xFFF3E9D2),
@@ -534,12 +748,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   'Nama Pribadi, Alamat, Email',
                                   style: TextStyle(fontSize: 11),
                                 ),
-                                onTap: () => setState(() {
-                                  isBlurred = true;
-                                  activeModal = 'identity';
-                                }),
+                                onTap: () {
+                                  setState(() {
+                                    isBlurred = true;
+                                    activeModal = 'identity';
+                                  });
+                                },
                               ),
+
                               const Divider(height: 1),
+
                               ListTile(
                                 leading: const Icon(
                                   Icons.fingerprint,
@@ -562,7 +780,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   activeThumbColor: const Color(0xFF0B3D2E),
                                 ),
                               ),
+
                               const Divider(height: 1),
+
                               ListTile(
                                 leading: const Icon(
                                   Icons.lock,
@@ -575,13 +795,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
-                                onTap: () => setState(() {
-                                  isBlurred = true;
-                                  activeModal = 'password';
-                                }),
+                                onTap: () {
+                                  oldPassController.clear();
+                                  newPassController.clear();
+
+                                  setState(() {
+                                    isBlurred = true;
+                                    activeModal = 'password';
+                                  });
+                                },
                               ),
+
                               const Divider(height: 1),
-                              // MENU BARU: TENTANG DEVELOPER
+
                               ListTile(
                                 leading: const Icon(
                                   Icons.info_outline,
@@ -608,8 +834,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   );
                                 },
                               ),
+
                               const Divider(height: 1),
-                              // TOMBOL RESET DATA LOKAL
+
                               ListTile(
                                 leading: const Icon(
                                   Icons.delete_forever,
@@ -627,39 +854,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   'Hapus data lama di HP, ambil ulang dari Supabase',
                                   style: TextStyle(fontSize: 11),
                                 ),
-                                onTap: () async {
-                                  await DBHelper().hapusSesi();
-                                  final db = await DBHelper().database;
-                                  await db.delete('users');
-
-                                  if (!mounted) return;
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text(
-                                        'Cache lokal berhasil dihapus. Silakan login ulang.',
-                                      ),
-                                      backgroundColor: Colors.green,
-                                    ),
-                                  );
-
-                                  Navigator.pushAndRemoveUntil(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (context) => const AuthScreen(),
-                                    ),
-                                    (route) => false,
-                                  );
-                                },
+                                onTap: _resetDataLokal,
                               ),
                             ],
                           ),
                         ),
+
                         const SizedBox(height: 24),
+
                         ElevatedButton.icon(
-                          onPressed: () => setState(() {
-                            isBlurred = true;
-                            activeModal = 'logout';
-                          }),
+                          onPressed: () {
+                            setState(() {
+                              isBlurred = true;
+                              activeModal = 'logout';
+                            });
+                          },
                           icon: const Icon(Icons.logout),
                           label: const Text('Keluar Akun (Logout)'),
                           style: ElevatedButton.styleFrom(
@@ -668,7 +877,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             minimumSize: const Size(double.infinity, 50),
                           ),
                         ),
+
                         const SizedBox(height: 24),
+
                         const Center(
                           child: Text(
                             'Srimanganti Mobile v. 1.0\n© 2026 Hak Cipta Dilindungi',
@@ -683,6 +894,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ],
             ),
           ),
+
+          // MODAL / OVERLAY
           if (isBlurred)
             BackdropFilter(
               filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
@@ -785,25 +998,32 @@ class _ProfileScreenState extends State<ProfileScreen> {
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
           ),
+
           const SizedBox(height: 16),
-          _buildTextField('Nama Panggilan', nameController),
+
+          _buildTextField('Nama Lengkap', nameController),
+
           _buildTextField('Alamat Email', emailController, readOnly: true),
+
           _buildTextField('Nomor WhatsApp', waController),
+
           const SizedBox(height: 12),
+
           Row(
             children: [
               Expanded(
                 child: TextButton(
-                  onPressed: () => setState(() => isBlurred = false),
+                  onPressed: _isProcessing ? null : _closeModal,
                   child: const Text(
                     'Batal',
                     style: TextStyle(color: Colors.black),
                   ),
                 ),
               ),
+
               Expanded(
                 child: ElevatedButton(
-                  onPressed: _simpanIdentitas,
+                  onPressed: _isProcessing ? null : _simpanIdentitas,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF0B3D2E),
                   ),
@@ -814,7 +1034,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         ],
       );
-    } else if (activeModal == 'password') {
+    }
+
+    if (activeModal == 'password') {
       return Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -825,32 +1047,45 @@ class _ProfileScreenState extends State<ProfileScreen> {
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
           ),
+
           const SizedBox(height: 16),
+
           _buildTextField(
             'Kata Sandi Lama',
             oldPassController,
             isObscure: true,
           ),
+
           _buildTextField(
             'Kata Sandi Baru',
             newPassController,
             isObscure: true,
           ),
+
+          const SizedBox(height: 8),
+
+          const Text(
+            'Password minimal 8 karakter dan harus mengandung huruf besar, huruf kecil, serta angka.',
+            style: TextStyle(fontSize: 10, color: Colors.grey),
+          ),
+
           const SizedBox(height: 12),
+
           Row(
             children: [
               Expanded(
                 child: TextButton(
-                  onPressed: () => setState(() => isBlurred = false),
+                  onPressed: _isProcessing ? null : _closeModal,
                   child: const Text(
                     'Batal',
                     style: TextStyle(color: Colors.black),
                   ),
                 ),
               ),
+
               Expanded(
                 child: ElevatedButton(
-                  onPressed: _simpanPassword,
+                  onPressed: _isProcessing ? null : _simpanPassword,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF0B3D2E),
                   ),
@@ -861,55 +1096,51 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         ],
       );
-    } else {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Text(
-            'Keluar Akun?',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 12),
-          const Text(
-            'Apakah Anda yakin ingin keluar dari aplikasi Srimanganti?',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12, color: Colors.grey),
-          ),
-          const SizedBox(height: 20),
-          Row(
-            children: [
-              Expanded(
-                child: TextButton(
-                  onPressed: () => setState(() => isBlurred = false),
-                  child: const Text(
-                    'Batal',
-                    style: TextStyle(color: Colors.black),
-                  ),
-                ),
-              ),
-              Expanded(
-                child: ElevatedButton(
-                  onPressed: () async {
-                    if (!mounted) return;
-                    Navigator.pushAndRemoveUntil(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => const AuthScreen(),
-                      ),
-                      (route) => false,
-                    );
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFC0392B),
-                    foregroundColor: Colors.white,
-                  ),
-                  child: const Text('Ya, Keluar'),
-                ),
-              ),
-            ],
-          ),
-        ],
-      );
     }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Text(
+          'Keluar Akun?',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        ),
+
+        const SizedBox(height: 12),
+
+        const Text(
+          'Apakah Anda yakin ingin keluar dari aplikasi Srimanganti?',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 12, color: Colors.grey),
+        ),
+
+        const SizedBox(height: 20),
+
+        Row(
+          children: [
+            Expanded(
+              child: TextButton(
+                onPressed: _isProcessing ? null : _closeModal,
+                child: const Text(
+                  'Batal',
+                  style: TextStyle(color: Colors.black),
+                ),
+              ),
+            ),
+
+            Expanded(
+              child: ElevatedButton(
+                onPressed: _isProcessing ? null : _logout,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFC0392B),
+                  foregroundColor: Colors.white,
+                ),
+                child: const Text('Ya, Keluar'),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
   }
 }

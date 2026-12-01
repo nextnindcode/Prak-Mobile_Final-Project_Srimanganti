@@ -30,8 +30,11 @@ class CheckoutScreen extends StatefulWidget {
 class _CheckoutScreenState extends State<CheckoutScreen> {
   int selectedDateIndex = -1;
   int ticketCount = 1;
+
   final int serviceFee = 2000;
   final int maxTickets = 10;
+
+  bool _isProcessing = false;
 
   List<Map<String, dynamic>> availableDates = [];
 
@@ -43,6 +46,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   void _generateRealtimeDates() {
     final now = DateTime.now();
+
     final DateFormat dayFormat = DateFormat('EEEE', 'id_ID');
     final DateFormat dateFormat = DateFormat('dd MMM', 'id_ID');
 
@@ -54,6 +58,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
       if (namaHari.toLowerCase() == widget.day.toLowerCase()) {
         bool isTodayAndPassed = false;
+
         if (i == 0 && now.hour >= 11) {
           isTodayAndPassed = true;
         }
@@ -69,15 +74,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       }
     }
 
-    setState(() {
-      availableDates = tempDates;
-      if (availableDates.isNotEmpty) {
-        selectedDateIndex = 0;
-      }
-    });
+    availableDates = tempDates;
+
+    if (availableDates.isNotEmpty) {
+      selectedDateIndex = 0;
+    }
   }
 
   int get subtotal => widget.basePrice * ticketCount;
+
   int get totalBayar => subtotal + serviceFee;
 
   String _formatRupiah(int amount) {
@@ -89,9 +94,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 
   // ==========================================
-  // PROSES PEMESANAN + BLOCKCHAIN (DENGAN ERROR HANDLING)
+  // PROSES PEMESANAN DAN TRANSAKSI BLOCKCHAIN
   // ==========================================
-  void _prosesPemesanan() async {
+  Future<void> _prosesPemesanan() async {
+    if (_isProcessing) return;
+
     if (selectedDateIndex == -1 || availableDates.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -102,6 +109,21 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       return;
     }
 
+    setState(() {
+      _isProcessing = true;
+    });
+
+    // Siapkan data booking sebelum transaksi.
+    final email = await DBHelper().getSesi();
+
+    if (!mounted) return;
+
+    final kodeBooking = 'KGY-SRM-${DateTime.now().millisecondsSinceEpoch}';
+
+    final tglKunjungan = availableDates[selectedDateIndex]['fullDate']
+        .toString();
+
+    // Tampilkan loading.
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -109,85 +131,97 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
 
     try {
-      final email = await DBHelper().getSesi();
-      final kodeBooking = 'KGY-SRM-${DateTime.now().millisecondsSinceEpoch}';
-      final tglKunjungan = availableDates[selectedDateIndex]['fullDate'];
-
-      // 1. SIMPAN KE SUPABASE
-      await SupabaseService().createTiket(
-        userEmail: email ?? 'guest@srimanganti.com',
-        judulPagelaran: widget.title,
-        kodeBooking: kodeBooking,
-        jumlahTiket: ticketCount,
-        totalHarga: totalBayar,
-        tanggalKunjungan: tglKunjungan,
-        imageAsset: widget.imageAsset,
-      );
-
-      // 2. SIMPAN KE BLOCKCHAIN
+      // 1. PROSES TRANSAKSI BLOCKCHAIN POLYGON
       final polygonService = PolygonService();
+
       final BigInt hargaPerTiketWei = BigInt.parse('10000000000000000');
+
       final BigInt totalBayarWei = hargaPerTiketWei * BigInt.from(ticketCount);
 
-      // BLOK KHUSUS UNTUK MENANGKAP ERROR BLOCKCHAIN
-      try {
-        String txHash = await polygonService.beliTiketOnChain(
-          totalHargaWei: totalBayarWei,
-          jumlahTiket: ticketCount,
-        );
-        debugPrint("✅ Blockchain Success! Hash: $txHash");
-      } catch (e) {
-        if (mounted) {
-          Navigator.pop(context); // Tutup loading
-          // Tampilkan Pop-up Error yang Jelas
-          showDialog(
-            context: context,
-            builder: (context) => AlertDialog(
-              title: const Text(
-                'Gagal ke Blockchain',
-                style: TextStyle(color: Colors.red),
-              ),
-              content: Text(e.toString(), style: const TextStyle(fontSize: 13)),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Tutup'),
-                ),
-              ],
-            ),
-          );
-        }
-        return; // Hentikan proses, jangan lanjut ke halaman pembayaran
-      }
-
-      // 3. NOTIFIKASI
-      await NotificationService.scheduleNotificationInSeconds(
-        id: DateTime.now().millisecondsSinceEpoch.remainder(100000),
-        title: 'Pembayaran Berhasil!',
-        body:
-            'Tiket ${widget.title} kamu sudah aktif & tercatat di Blockchain. Cek di menu Riwayat ya!',
-        seconds: 2,
+      final String txHash = await polygonService.beliTiketOnChain(
+        totalHargaWei: totalBayarWei,
+        jumlahTiket: ticketCount,
       );
 
-      if (!mounted) return;
-      Navigator.pop(context); // Tutup loading
+      debugPrint('Blockchain Success! Hash: $txHash');
 
-      // 4. KE HALAMAN PEMBAYARAN
-      Navigator.push(
+      if (!mounted) return;
+
+      // Tutup loading setelah transaksi blockchain berhasil.
+      Navigator.pop(context);
+
+      // 2. BUKA HALAMAN PEMBAYARAN
+      await Navigator.push(
         context,
         MaterialPageRoute(
-          builder: (context) => PaymentScreen(totalAmount: totalBayar),
+          builder: (context) => PaymentScreen(
+            totalAmount: totalBayar,
+
+            // Callback dijalankan setelah pengguna
+            // mengonfirmasi pembayaran simulasi.
+            onPaymentConfirmed: () async {
+              // 3. SIMPAN TIKET KE SUPABASE
+              await SupabaseService().createTiket(
+                userEmail: email ?? 'guest@srimanganti.com',
+                judulPagelaran: widget.title,
+                kodeBooking: kodeBooking,
+                jumlahTiket: ticketCount,
+                totalHarga: totalBayar,
+                tanggalKunjungan: tglKunjungan,
+                imageAsset: widget.imageAsset,
+              );
+
+              debugPrint('Tiket berhasil disimpan ke Supabase: $kodeBooking');
+
+              // 4. JADWALKAN NOTIFIKASI SETELAH TIKET TERSIMPAN
+              // Kegagalan notifikasi tidak membatalkan tiket.
+              try {
+                await NotificationService.scheduleNotificationInSeconds(
+                  id: DateTime.now().millisecondsSinceEpoch.remainder(100000),
+                  title: 'Pembayaran Berhasil!',
+                  body:
+                      'Tiket ${widget.title} kamu sudah aktif '
+                      'dan tercatat di Blockchain. '
+                      'Cek di menu Riwayat ya!',
+                  seconds: 2,
+                );
+              } catch (e) {
+                debugPrint('Gagal menjadwalkan notifikasi: $e');
+              }
+            },
+          ),
         ),
       );
     } catch (e) {
       if (!mounted) return;
+
+      // Tutup dialog loading jika masih terbuka.
       Navigator.pop(context);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Gagal memproses tiket: $e'),
-          backgroundColor: Colors.red,
+
+      showDialog(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text(
+            'Gagal Memproses Transaksi',
+            style: TextStyle(color: Colors.red),
+          ),
+          content: Text(e.toString(), style: const TextStyle(fontSize: 13)),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+              },
+              child: const Text('Tutup'),
+            ),
+          ],
         ),
       );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isProcessing = false;
+        });
+      }
     }
   }
 
@@ -200,7 +234,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back, color: Colors.black87),
-          onPressed: () => Navigator.pop(context),
+          onPressed: _isProcessing ? null : () => Navigator.pop(context),
         ),
         title: const Text(
           'Konfirmasi Pembayaran',
@@ -276,6 +310,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             ),
             const SizedBox(height: 12),
 
+            // PILIH TANGGAL KUNJUNGAN
             _buildCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -321,8 +356,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                           var dateData = availableDates[index];
 
                           return GestureDetector(
-                            onTap: () =>
-                                setState(() => selectedDateIndex = index),
+                            onTap: _isProcessing
+                                ? null
+                                : () =>
+                                      setState(() => selectedDateIndex = index),
                             child: Container(
                               margin: const EdgeInsets.only(right: 8),
                               padding: const EdgeInsets.symmetric(
@@ -392,6 +429,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             ),
             const SizedBox(height: 12),
 
+            // JUMLAH TIKET
             _buildCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -438,7 +476,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                           children: [
                             IconButton(
                               icon: const Icon(Icons.remove, size: 16),
-                              onPressed: ticketCount > 1
+                              onPressed: ticketCount > 1 && !_isProcessing
                                   ? () => setState(() => ticketCount--)
                                   : null,
                             ),
@@ -451,7 +489,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                             ),
                             IconButton(
                               icon: const Icon(Icons.add, size: 16),
-                              onPressed: ticketCount < maxTickets
+                              onPressed:
+                                  ticketCount < maxTickets && !_isProcessing
                                   ? () => setState(() => ticketCount++)
                                   : null,
                             ),
@@ -469,6 +508,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               ),
             ),
             const SizedBox(height: 12),
+
+            // METODE PEMBAYARAN
             _buildCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -548,6 +589,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               ),
             ),
             const SizedBox(height: 12),
+
+            // RINCIAN PEMBAYARAN
             _buildCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -562,7 +605,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   ),
                   const SizedBox(height: 12),
                   _buildRincianRow(
-                    'Tiket ${widget.categoryName} ($ticketCount x ${_formatRupiah(widget.basePrice)})',
+                    'Tiket ${widget.categoryName} '
+                    '($ticketCount x ${_formatRupiah(widget.basePrice)})',
                     _formatRupiah(subtotal),
                   ),
                   const SizedBox(height: 8),
@@ -599,6 +643,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           ],
         ),
       ),
+
+      // TOMBOL KONFIRMASI
       bottomNavigationBar: Container(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
         decoration: BoxDecoration(
@@ -638,10 +684,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 ],
               ),
               ElevatedButton(
-                onPressed: _prosesPemesanan,
+                onPressed: _isProcessing ? null : _prosesPemesanan,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF1A3C34),
                   foregroundColor: Colors.white,
+                  disabledBackgroundColor: Colors.grey,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 24,
                     vertical: 14,
@@ -650,14 +697,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     borderRadius: BorderRadius.circular(12),
                   ),
                 ),
-                child: const Row(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'Konfirmasi & Bayar',
-                      style: TextStyle(fontWeight: FontWeight.bold),
+                      _isProcessing ? 'Memproses...' : 'Konfirmasi & Bayar',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
-                    SizedBox(width: 8),
-                    Icon(Icons.arrow_forward, size: 16),
+                    const SizedBox(width: 8),
+                    const Icon(Icons.arrow_forward, size: 16),
                   ],
                 ),
               ),

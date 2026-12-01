@@ -1,6 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 import 'dart:convert';
 import 'dart:io';
@@ -10,16 +11,16 @@ import 'hash_helper.dart';
 class SupabaseService {
   final SupabaseClient _client = Supabase.instance.client;
 
-  static const String _groqApiKey = 'ISI SENDIRI';
-
   Future<bool> isEmailRegistered(String email) async {
     try {
-      String cleanEmail = email.trim().toLowerCase();
+      final cleanEmail = email.trim().toLowerCase();
+
       final response = await _client
           .from('users')
           .select('email')
           .eq('email', cleanEmail)
           .maybeSingle();
+
       return response != null;
     } catch (e) {
       throw Exception('Gagal memeriksa email: $e');
@@ -34,9 +35,13 @@ class SupabaseService {
     required String password,
   }) async {
     try {
-      String hashedPassword = HashHelper.hashPassword(password);
+      final cleanEmail = email.trim().toLowerCase();
+      final cleanPassword = password.trim();
+
+      final hashedPassword = HashHelper.hashPassword(cleanPassword);
+
       await _client.from('users').insert({
-        'email': email.trim().toLowerCase(),
+        'email': cleanEmail,
         'nama_lengkap': nama,
         'no_whatsapp': noWa,
         'kewarganegaraan': kewarganegaraan,
@@ -49,16 +54,42 @@ class SupabaseService {
 
   Future<bool> cekLoginOnline(String email, String password) async {
     try {
-      String cleanEmail = email.trim().toLowerCase();
-      String hashedPassword = HashHelper.hashPassword(password.trim());
+      final cleanEmail = email.trim().toLowerCase();
+      final cleanPassword = password.trim();
+
       final response = await _client
           .from('users')
-          .select()
+          .select('password')
           .eq('email', cleanEmail)
           .maybeSingle();
+
       if (response == null) return false;
-      String dbPassword = response['password']?.toString() ?? '';
-      return dbPassword == hashedPassword;
+
+      final storedHash = response['password']?.toString() ?? '';
+
+      if (storedHash.isEmpty) return false;
+
+      final isValid = HashHelper.verifyPassword(cleanPassword, storedHash);
+
+      if (!isValid) return false;
+
+      // Migrasi otomatis hash SHA-256 lama ke PBKDF2.
+      if (HashHelper.isLegacyHash(storedHash)) {
+        try {
+          final newHash = HashHelper.hashPassword(cleanPassword);
+
+          await _client
+              .from('users')
+              .update({'password': newHash})
+              .eq('email', cleanEmail);
+
+          debugPrint('Hash password akun berhasil dimigrasikan ke PBKDF2.');
+        } catch (e) {
+          debugPrint('Migrasi hash password gagal: $e');
+        }
+      }
+
+      return true;
     } catch (e) {
       throw Exception('Gagal cek login online: $e');
     }
@@ -68,9 +99,10 @@ class SupabaseService {
     try {
       final response = await _client
           .from('users')
-          .select()
-          .eq('email', email)
+          .select('email, nama_lengkap, no_whatsapp, kewarganegaraan')
+          .eq('email', email.trim().toLowerCase())
           .maybeSingle();
+
       return response;
     } catch (e) {
       throw Exception('Gagal mengambil profil: $e');
@@ -97,11 +129,15 @@ class SupabaseService {
     required String newPassword,
   }) async {
     try {
-      String hashedPassword = HashHelper.hashPassword(newPassword);
+      final cleanEmail = email.trim().toLowerCase();
+      final cleanPassword = newPassword.trim();
+
+      final hashedPassword = HashHelper.hashPassword(cleanPassword);
+
       await _client
           .from('users')
           .update({'password': hashedPassword})
-          .eq('email', email);
+          .eq('email', cleanEmail);
     } catch (e) {
       throw Exception('Gagal update password online: $e');
     }
@@ -111,6 +147,7 @@ class SupabaseService {
     try {
       final file = File(filePath);
       final fileName = '${email.replaceAll('@', '_')}.jpg';
+
       await _client.storage
           .from('avatars')
           .upload(
@@ -118,8 +155,10 @@ class SupabaseService {
             file,
             fileOptions: const FileOptions(cacheControl: '3600', upsert: true),
           );
+
       return _client.storage.from('avatars').getPublicUrl(fileName);
     } catch (e) {
+      debugPrint('Gagal upload foto profil: $e');
       return null;
     }
   }
@@ -127,12 +166,16 @@ class SupabaseService {
   Future<String?> getFotoProfilUrl(String email) async {
     try {
       final fileName = '${email.replaceAll('@', '_')}.jpg';
+
       final files = await _client.storage.from('avatars').list();
+
       if (files.any((file) => file.name == fileName)) {
         return _client.storage.from('avatars').getPublicUrl(fileName);
       }
+
       return null;
     } catch (e) {
+      debugPrint('Gagal mengambil foto profil: $e');
       return null;
     }
   }
@@ -140,6 +183,7 @@ class SupabaseService {
   Future<List<Map<String, dynamic>>> getPagelaran() async {
     try {
       final response = await _client.from('pagelaran').select();
+
       return List<Map<String, dynamic>>.from(response);
     } catch (e) {
       throw Exception('Gagal memuat pagelaran: $e');
@@ -156,7 +200,7 @@ class SupabaseService {
     required String imageAsset,
   }) async {
     try {
-      String kodeDanGambar = "$kodeBooking|${imageAsset.split('/').last}";
+      final kodeDanGambar = '$kodeBooking|${imageAsset.split('/').last}';
 
       await _client.from('tiket').insert({
         'user_email': userEmail,
@@ -179,6 +223,7 @@ class SupabaseService {
           .select()
           .eq('user_email', email)
           .order('created_at', ascending: false);
+
       return List<Map<String, dynamic>>.from(response);
     } catch (e) {
       throw Exception('Gagal memuat riwayat tiket: $e');
@@ -196,7 +241,8 @@ class SupabaseService {
     }
   }
 
-  // FUNGSI UNTUK DEMO DOSEN: Ubah semua tiket aktif jadi Selesai
+  // FUNGSI UNTUK DEMO DOSEN:
+  // Mengubah semua tiket aktif menjadi selesai.
   Future<void> simulasiTiketSelesai(String email) async {
     try {
       await _client
@@ -212,11 +258,13 @@ class SupabaseService {
   Future<void> cekDanUpdateTiketSelesai(String email) async {
     try {
       final dataTiket = await getHistoryTiket(email);
+
       final now = DateTime.now();
       final hariIni = DateTime(now.year, now.month, now.day);
 
       for (var tiket in dataTiket) {
         final status = tiket['status']?.toString().toLowerCase() ?? 'aktif';
+
         final tanggalStr = tiket['tanggal_kunjungan']?.toString();
 
         if (status == 'aktif' && tanggalStr != null) {
@@ -233,7 +281,7 @@ class SupabaseService {
         }
       }
     } catch (e) {
-      debugPrint("Gagal update status tiket otomatis: $e");
+      debugPrint('Gagal update status tiket otomatis: $e');
     }
   }
 
@@ -264,6 +312,7 @@ class SupabaseService {
           .select()
           .eq('judul_pagelaran', judulPagelaran)
           .order('created_at', ascending: false);
+
       return List<Map<String, dynamic>>.from(response);
     } catch (e) {
       throw Exception('Gagal memuat ulasan: $e');
@@ -272,44 +321,99 @@ class SupabaseService {
 
   Future<String> generateRingkasanAI(String judulPagelaran) async {
     try {
+      // Ambil API key dari file .env.
+      final apiKey = dotenv.env['GROQ_API_KEY'];
+
+      if (apiKey == null || apiKey.trim().isEmpty) {
+        throw Exception(
+          'API Key Groq tidak ditemukan. Periksa konfigurasi .env.',
+        );
+      }
+
+      // Ambil seluruh ulasan dari Supabase.
       final ulasanData = await getUlasan(judulPagelaran);
-      if (ulasanData.isEmpty) return "Belum ada ulasan untuk pagelaran ini.";
-      String semuaUlasan = ulasanData
-          .map((u) => "- ${u['teks_ulasan']}")
-          .join("\n");
+
+      if (ulasanData.isEmpty) {
+        return 'Belum ada ulasan untuk pagelaran ini.';
+      }
+
+      // Susun ulasan beserta rating dan tag.
+      final semuaUlasan = ulasanData
+          .map((u) {
+            final rating = u['rating'] ?? 0;
+            final teks = u['teks_ulasan']?.toString().trim() ?? '';
+            final tags = u['tags']?.toString().trim() ?? '';
+
+            return '''
+Rating: $rating/5
+Ulasan: ${teks.isEmpty ? 'Tidak ada komentar tertulis' : teks}
+Tag: ${tags.isEmpty ? 'Tidak ada tag' : tags}
+''';
+          })
+          .join('\n');
 
       final prompt =
-          'Berikan ringkasan singkat (maksimal 3 kalimat) dalam bahasa Indonesia yang ramah dan menarik dari ulasan penonton pagelaran "$judulPagelaran" berikut ini:\n\n$semuaUlasan';
+          '''
+Buat ringkasan ulasan penonton untuk pagelaran "$judulPagelaran".
 
-      final response = await http.post(
-        Uri.parse('https://api.groq.com/openai/v1/chat/completions'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $_groqApiKey',
-        },
-        body: jsonEncode({
-          'model': 'openai/gpt-oss-120b',
-          'messages': [
-            {
-              'role': 'system',
-              'content': 'Kamu adalah asisten virtual Srimanganti.',
+Berikut data ulasan dari penonton:
+$semuaUlasan
+
+Ketentuan:
+1. Gunakan bahasa Indonesia yang ramah dan mudah dipahami.
+2. Maksimal 3 kalimat.
+3. Rangkum kesan umum dan pengalaman penonton.
+4. Perhatikan rating, komentar, serta tag yang diberikan.
+5. Sebutkan kelebihan yang sering muncul dalam ulasan.
+6. Jangan mengarang informasi di luar data ulasan.
+7. Jangan menampilkan data pribadi pengguna.
+''';
+
+      final response = await http
+          .post(
+            Uri.parse('https://api.groq.com/openai/v1/chat/completions'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $apiKey',
             },
-            {'role': 'user', 'content': prompt},
-          ],
-          'max_tokens': 150,
-        }),
-      );
+            body: jsonEncode({
+              'model': 'openai/gpt-oss-120b',
+              'messages': [
+                {
+                  'role': 'system',
+                  'content': 'Kamu adalah asisten virtual Srimanganti yang bertugas merangkum ulasan penonton pagelaran Keraton Yogyakarta.',
+                },
+                {'role': 'user', 'content': prompt},
+              ],
+              'max_completion_tokens': 300,
+              'temperature': 0.5,
+            }),
+          )
+          .timeout(const Duration(seconds: 45));
 
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        return data['choices'][0]['message']['content'] ??
-            "Gagal membuat ringkasan.";
-      } else {
-        debugPrint("Error Groq: ${response.body}");
-        throw Exception('Gagal: ${response.statusCode} - ${response.body}');
+      final data = jsonDecode(response.body);
+
+      if (response.statusCode != 200) {
+        final errorMessage = data['error']?['message'] ?? response.body;
+
+        throw Exception('Groq API (${response.statusCode}): $errorMessage');
       }
+
+      if (data['choices'] == null || (data['choices'] as List).isEmpty) {
+        throw Exception('AI tidak memberikan hasil ringkasan.');
+      }
+
+      final hasil = data['choices'][0]['message']['content']?.toString().trim();
+
+      if (hasil == null || hasil.isEmpty) {
+        throw Exception('Hasil ringkasan AI kosong.');
+      }
+
+      return hasil;
     } catch (e) {
-      return "Terjadi kesalahan saat menghubungi AI: $e";
+      debugPrint('ERROR RINGKASAN AI: $e');
+
+      return 'Gagal membuat ringkasan ulasan. Silakan coba kembali.\n\n$e';
     }
   }
 }

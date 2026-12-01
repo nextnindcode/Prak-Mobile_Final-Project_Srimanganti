@@ -24,13 +24,18 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   @override
   void initState() {
     super.initState();
-    _currentIndex = widget.initialIndex;
 
-    // Goyang HP -> tampilkan e-ticket
+    _currentIndex = widget.initialIndex.clamp(0, 3).toInt();
+
     _shake = ShakeTicketHandler(
       getContext: () => context,
       loadTiket: _loadTiket,
-    )..start();
+    );
+
+    // Sensor hanya aktif jika halaman awal adalah Beranda.
+    if (_currentIndex == 0) {
+      _shake.start();
+    }
   }
 
   @override
@@ -39,25 +44,27 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     super.dispose();
   }
 
-  /// Ambil semua tiket milik user yang sedang login
-  /// (pakai fungsi yang sama dengan HistoryScreen).
+  /// Ambil semua tiket milik user yang sedang login.
   Future<List<Map<String, dynamic>>> _loadTiket() async {
     final email = await DBHelper().getSesi();
+
     if (email == null || email.isEmpty) return [];
+
     return SupabaseService().getHistoryTiket(email);
   }
 
   // LIST HALAMAN
+  // IndexedStack mempertahankan state setiap halaman.
   final List<Widget> _pages = [
     const HomeScreen(),
     const HistoryScreen(),
-    const ChatScreen(), // <-- Index 2
-    const ProfileScreen(), // <-- Index 3
+    const ChatScreen(),
+    const ProfileScreen(),
   ];
 
   @override
   Widget build(BuildContext context) {
-    // true jika keyboard sedang muncul
+    // true jika keyboard sedang muncul.
     final isKeyboardOpen = MediaQuery.of(context).viewInsets.bottom > 0;
 
     return Scaffold(
@@ -66,17 +73,16 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       body: SafeArea(
         child: Stack(
           children: [
-            // Navbar tinggi 70 + margin bawah 20 = 90.
-            // Khusus halaman chat, sisakan ruang itu saat navbar tampil
-            // supaya kolom ketik tidak tertutup.
+            // Area halaman utama.
+            // IndexedStack menjaga halaman tetap hidup saat berpindah tab.
             Padding(
               padding: EdgeInsets.only(
                 bottom: (_currentIndex == 2 && !isKeyboardOpen) ? 90 : 0,
               ),
-              child: _pages[_currentIndex],
+              child: IndexedStack(index: _currentIndex, children: _pages),
             ),
 
-            // Navbar disembunyikan saat keyboard muncul
+            // Navbar disembunyikan saat keyboard muncul.
             if (!isKeyboardOpen)
               Padding(
                 padding: const EdgeInsets.only(bottom: 20),
@@ -148,7 +154,17 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     return GestureDetector(
       onTap: () {
         FocusManager.instance.primaryFocus?.unfocus();
-        setState(() => _currentIndex = index);
+
+        setState(() {
+          _currentIndex = index;
+        });
+
+        // Sensor shake hanya aktif di tab Beranda.
+        if (index == 0) {
+          _shake.start();
+        } else {
+          _shake.stop();
+        }
       },
       behavior: HitTestBehavior.opaque,
       child: AnimatedContainer(
