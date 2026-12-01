@@ -12,6 +12,11 @@ import 'about_developer_screen.dart';
 import 'package:get/get.dart';
 
 import '../controllers/wishlist_controller.dart';
+import 'paspor_budaya_screen.dart';
+import 'achievement_screen.dart';
+import '../controllers/stamp_controller.dart';
+import '../controllers/game_score_controller.dart';
+import '../controllers/achievement_controller.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -477,7 +482,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
         await Get.delete<WishlistController>(force: true);
       }
+      if (Get.isRegistered<StampController>()) {
+        await Get.delete<StampController>(force: true);
+      }
 
+      if (Get.isRegistered<GameScoreController>()) {
+        await Get.delete<GameScoreController>(force: true);
+      }
+
+      if (Get.isRegistered<AchievementController>()) {
+        await Get.delete<AchievementController>(force: true);
+      }
       // Hapus sesi login lokal.
       await DBHelper().hapusSesi();
 
@@ -724,6 +739,84 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     color: const Color(0xFFD35400),
                                   ),
                                 ],
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        const SizedBox(height: 24),
+
+                        const Text(
+                          'PENGALAMAN BUDAYA',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+
+                        const SizedBox(height: 12),
+
+                        Container(
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFFBEB),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: const Color(0xFFE6D5B8)),
+                          ),
+                          child: Column(
+                            children: [
+                              ListTile(
+                                leading: const CircleAvatar(
+                                  backgroundColor: Color(0xFFE6D5B8),
+                                  child: Icon(
+                                    Icons.auto_awesome,
+                                    color: Color(0xFF0B3D2E),
+                                  ),
+                                ),
+                                title: const Text(
+                                  'Paspor Budaya',
+                                  style: TextStyle(fontWeight: FontWeight.w600),
+                                ),
+                                subtitle: const Text(
+                                  'Koleksi stempel dari pagelaran yang telah dikunjungi',
+                                  style: TextStyle(fontSize: 11),
+                                ),
+                                trailing: const Icon(Icons.chevron_right),
+                                onTap: () {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => PasporBudayaScreen(),
+                                    ),
+                                  );
+                                },
+                              ),
+                              const Divider(height: 1),
+                              ListTile(
+                                leading: const CircleAvatar(
+                                  backgroundColor: Color(0xFFFFF3CD),
+                                  child: Icon(
+                                    Icons.workspace_premium,
+                                    color: Color(0xFFB8860B),
+                                  ),
+                                ),
+                                title: const Text(
+                                  'Achievement',
+                                  style: TextStyle(fontWeight: FontWeight.w600),
+                                ),
+                                subtitle: const Text(
+                                  'Lihat lencana dan pencapaian akunmu',
+                                  style: TextStyle(fontSize: 11),
+                                ),
+                                trailing: const Icon(Icons.chevron_right),
+                                onTap: () {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => AchievementScreen(),
+                                    ),
+                                  );
+                                },
                               ),
                             ],
                           ),
