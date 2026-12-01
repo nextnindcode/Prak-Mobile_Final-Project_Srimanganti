@@ -1,13 +1,15 @@
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 
-import '../services/wishlist_service.dart';
 import '../services/db_helper.dart';
 
 class WishlistController extends GetxController {
-  final WishlistService _wishlistService = WishlistService();
+  final DBHelper _dbHelper = DBHelper();
 
-  // DATA REAKTIF
+  // ==========================================
+  // STATE REAKTIF
+  // ==========================================
+
   final RxList<Map<String, dynamic>> wishlist = <Map<String, dynamic>>[].obs;
 
   final RxBool isLoading = false.obs;
@@ -16,21 +18,31 @@ class WishlistController extends GetxController {
   final RxnString errorMessage = RxnString();
   final RxnString userEmail = RxnString();
 
-  // Dipanggil otomatis ketika controller dibuat.
+  // ==========================================
+  // INISIALISASI CONTROLLER
+  // ==========================================
+
   @override
   void onInit() {
     super.onInit();
     loadWishlist();
   }
 
-  // 1. MENGAMBIL EMAIL PENGGUNA DARI SQLITE
+  // ==========================================
+  // 1. MENGAMBIL EMAIL PENGGUNA
+  // ==========================================
+
   Future<void> loadUserEmail() async {
     try {
-      final email = await DBHelper().getSesi();
+      final email = await _dbHelper.getSesi();
 
       if (email == null || email.trim().isEmpty) {
         userEmail.value = null;
-        throw Exception('Sesi pengguna tidak ditemukan. Silakan login.');
+        wishlist.clear();
+
+        throw Exception(
+          'Sesi pengguna tidak ditemukan. Silakan login kembali.',
+        );
       }
 
       userEmail.value = email.trim().toLowerCase();
@@ -40,7 +52,10 @@ class WishlistController extends GetxController {
     }
   }
 
+  // ==========================================
   // 2. MEMUAT DAFTAR WISHLIST
+  // ==========================================
+
   Future<void> loadWishlist() async {
     if (isLoading.value) return;
 
@@ -52,27 +67,34 @@ class WishlistController extends GetxController {
 
       final email = userEmail.value!;
 
-      final data = await _wishlistService.getWishlist(email);
+      final data = await _dbHelper.getWishlist(email);
 
       wishlist.assignAll(data);
     } catch (e) {
-      debugPrint('ERROR LOAD WISHLIST CONTROLLER: $e');
+      debugPrint('ERROR LOAD WISHLIST: $e');
 
       wishlist.clear();
+
       errorMessage.value = e.toString().replaceFirst('Exception: ', '');
     } finally {
       isLoading.value = false;
     }
   }
 
-  // 3. MEMERIKSA APAKAH PAGELARAN ADA DI WISHLIST
+  // ==========================================
+  // 3. MEMERIKSA STATUS WISHLIST
+  // ==========================================
+
   bool isWishlisted(String judulPagelaran) {
-    return wishlist.any(
-      (item) => item['judul_pagelaran']?.toString() == judulPagelaran.trim(),
-    );
+    final judul = judulPagelaran.trim();
+
+    return wishlist.any((item) => item['judul_pagelaran']?.toString() == judul);
   }
 
-  // 4. MENAMBAHKAN ATAU MENGHAPUS WISHLIST
+  // ==========================================
+  // 4. TAMBAH / HAPUS WISHLIST
+  // ==========================================
+
   Future<void> toggleWishlist({
     required String judulPagelaran,
     required String hariPagelaran,
@@ -90,10 +112,14 @@ class WishlistController extends GetxController {
 
       final email = userEmail.value!;
 
-      final sudahAda = isWishlisted(judulPagelaran);
+      // Periksa langsung ke SQLite.
+      final sudahAda = await _dbHelper.isInWishlist(
+        userEmail: email,
+        judulPagelaran: judulPagelaran,
+      );
 
       if (sudahAda) {
-        await _wishlistService.removeWishlistByTitle(
+        await _dbHelper.removeWishlistByTitle(
           userEmail: email,
           judulPagelaran: judulPagelaran,
         );
@@ -103,9 +129,9 @@ class WishlistController extends GetxController {
               item['judul_pagelaran']?.toString() == judulPagelaran.trim(),
         );
 
-        debugPrint('Pagelaran dihapus dari wishlist.');
+        debugPrint('Wishlist berhasil dihapus.');
       } else {
-        await _wishlistService.addWishlist(
+        await _dbHelper.addWishlist(
           userEmail: email,
           judulPagelaran: judulPagelaran,
           hariPagelaran: hariPagelaran,
@@ -113,22 +139,29 @@ class WishlistController extends GetxController {
           deskripsi: deskripsi,
         );
 
-        // Muat ulang agar data sesuai dengan database.
-        await loadWishlist();
+        // Ambil ulang data setelah berhasil disimpan.
+        final data = await _dbHelper.getWishlist(email);
+        wishlist.assignAll(data);
 
-        debugPrint('Pagelaran ditambahkan ke wishlist.');
+        debugPrint('Wishlist berhasil ditambahkan.');
       }
+
+      errorMessage.value = null;
     } catch (e) {
       debugPrint('ERROR TOGGLE WISHLIST: $e');
 
       errorMessage.value = e.toString().replaceFirst('Exception: ', '');
+
       rethrow;
     } finally {
       isProcessing.value = false;
     }
   }
 
+  // ==========================================
   // 5. MENGHAPUS WISHLIST BERDASARKAN ID
+  // ==========================================
+
   Future<void> removeWishlist(int wishlistId) async {
     if (isProcessing.value) return;
 
@@ -139,32 +172,45 @@ class WishlistController extends GetxController {
         await loadUserEmail();
       }
 
-      await _wishlistService.removeWishlist(
+      final email = userEmail.value!;
+
+      final jumlahTerhapus = await _dbHelper.removeWishlist(
         wishlistId: wishlistId,
-        userEmail: userEmail.value!,
+        userEmail: email,
       );
 
-      wishlist.removeWhere(
-        (item) => item['id'].toString() == wishlistId.toString(),
-      );
+      if (jumlahTerhapus > 0) {
+        wishlist.removeWhere((item) => item['id'] == wishlistId);
 
-      debugPrint('Wishlist berhasil dihapus.');
+        errorMessage.value = null;
+
+        debugPrint('Wishlist berhasil dihapus.');
+      } else {
+        throw Exception('Data Wishlist tidak ditemukan.');
+      }
     } catch (e) {
-      debugPrint('ERROR REMOVE WISHLIST CONTROLLER: $e');
+      debugPrint('ERROR REMOVE WISHLIST: $e');
 
       errorMessage.value = e.toString().replaceFirst('Exception: ', '');
+
       rethrow;
     } finally {
       isProcessing.value = false;
     }
   }
 
-  // 6. MEMUAT ULANG DATA WISHLIST
+  // ==========================================
+  // 6. REFRESH WISHLIST
+  // ==========================================
+
   Future<void> refreshWishlist() async {
     await loadWishlist();
   }
 
-  // 7. MEMBERSIHKAN DATA SAAT PENGGUNA LOGOUT
+  // ==========================================
+  // 7. MEMBERSIHKAN DATA SAAT LOGOUT
+  // ==========================================
+
   void clearWishlist() {
     wishlist.clear();
     userEmail.value = null;

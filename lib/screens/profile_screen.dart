@@ -9,6 +9,10 @@ import '../services/supabase_service.dart';
 import 'auth_screen.dart';
 import 'about_developer_screen.dart';
 
+import 'package:get/get.dart';
+
+import '../controllers/wishlist_controller.dart';
+
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
 
@@ -466,6 +470,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
     });
 
     try {
+      // Bersihkan data Wishlist dari memori.
+      if (Get.isRegistered<WishlistController>()) {
+        final controller = Get.find<WishlistController>();
+        controller.clearWishlist();
+
+        await Get.delete<WishlistController>(force: true);
+      }
+
       // Hapus sesi login lokal.
       await DBHelper().hapusSesi();
 
@@ -495,6 +507,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
     });
 
     try {
+      if (Get.isRegistered<WishlistController>()) {
+        final controller = Get.find<WishlistController>();
+        controller.clearWishlist();
+
+        await Get.delete<WishlistController>(force: true);
+      }
       await DBHelper().hapusSesi();
 
       final db = await DBHelper().database;

@@ -122,10 +122,6 @@ class _WishlistScreenState extends State<WishlistScreen> {
         backgroundColor: _kBackground,
         elevation: 0,
         centerTitle: false,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: _kGreen),
-          onPressed: () => Navigator.pop(context),
-        ),
         title: const Text(
           'Wishlist Saya',
           style: TextStyle(
@@ -360,16 +356,14 @@ class _WishlistScreenState extends State<WishlistScreen> {
           children: [
             Icon(
               adaError
-                  ? Icons.cloud_off_outlined
+                  ? Icons.error_outline_rounded
                   : Icons.favorite_border_rounded,
               color: _kGold,
               size: 76,
             ),
             const SizedBox(height: 18),
             Text(
-              adaError
-                  ? 'Wishlist belum dapat dimuat'
-                  : 'Wishlist Masih Kosong',
+              adaError ? 'Wishlist Gagal Dimuat' : 'Wishlist Masih Kosong',
               textAlign: TextAlign.center,
               style: const TextStyle(
                 color: _kGreen,

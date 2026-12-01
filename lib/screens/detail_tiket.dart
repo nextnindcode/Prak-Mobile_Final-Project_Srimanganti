@@ -223,11 +223,15 @@ class _ShowDetailScreenState extends State<ShowDetailScreen> {
     return Obx(() {
       final bool isSaved = _wishlistController.isWishlisted(widget.title);
 
-      final bool isProcessing = _wishlistController.isProcessing.value;
+      // Tombol tidak bisa ditekan ketika data sedang dimuat
+      // atau ketika proses tambah/hapus sedang berjalan.
+      final bool isBusy =
+          _wishlistController.isLoading.value ||
+          _wishlistController.isProcessing.value;
 
       return IconButton(
         tooltip: isSaved ? 'Hapus dari Wishlist' : 'Tambahkan ke Wishlist',
-        onPressed: isProcessing
+        onPressed: isBusy
             ? null
             : () async {
                 try {
@@ -249,25 +253,40 @@ class _ShowDetailScreenState extends State<ShowDetailScreen> {
                       ),
                       backgroundColor: const Color(0xFF1A3C34),
                       behavior: SnackBarBehavior.floating,
+                      duration: const Duration(seconds: 2),
                     ),
                   );
                 } catch (e) {
                   if (!mounted) return;
 
+                  final pesanError = e.toString().replaceFirst(
+                    'Exception: ',
+                    '',
+                  );
+
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text('Gagal memperbarui Wishlist: $e'),
+                      content: Text('Gagal memperbarui Wishlist: $pesanError'),
                       backgroundColor: Colors.red.shade700,
                       behavior: SnackBarBehavior.floating,
                     ),
                   );
                 }
               },
-        icon: Icon(
-          isSaved ? Icons.favorite : Icons.favorite_border,
-          color: isSaved ? Colors.red : const Color(0xFF1A3C34),
-          size: 25,
-        ),
+        icon: isBusy
+            ? const SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: Color(0xFF1A3C34),
+                ),
+              )
+            : Icon(
+                isSaved ? Icons.favorite : Icons.favorite_border,
+                color: isSaved ? Colors.red : const Color(0xFF1A3C34),
+                size: 25,
+              ),
       );
     });
   }
