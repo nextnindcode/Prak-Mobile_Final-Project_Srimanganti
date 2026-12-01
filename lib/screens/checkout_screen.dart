@@ -5,7 +5,6 @@ import 'payment_screen.dart';
 import '../services/supabase_service.dart';
 import '../services/db_helper.dart';
 import '../services/notification_service.dart';
-import '../services/polygon_service.dart';
 
 class CheckoutScreen extends StatefulWidget {
   final String title;
@@ -94,8 +93,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 
   // ==========================================
-  // PROSES PEMESANAN DAN TRANSAKSI BLOCKCHAIN
+  // PROSES PEMESANAN TANPA BLOCKCHAIN
   // ==========================================
+
   Future<void> _prosesPemesanan() async {
     if (_isProcessing) return;
 
@@ -113,7 +113,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       _isProcessing = true;
     });
 
-    // Siapkan data booking sebelum transaksi.
+    // Mengambil email pengguna yang sedang login.
     final email = await DBHelper().getSesi();
 
     if (!mounted) return;
@@ -123,44 +123,35 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final tglKunjungan = availableDates[selectedDateIndex]['fullDate']
         .toString();
 
-    // Tampilkan loading.
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const Center(child: CircularProgressIndicator()),
-    );
+    bool loadingDitampilkan = false;
 
     try {
-      // 1. PROSES TRANSAKSI BLOCKCHAIN POLYGON
-      final polygonService = PolygonService();
-
-      final BigInt hargaPerTiketWei = BigInt.parse('10000000000000000');
-
-      final BigInt totalBayarWei = hargaPerTiketWei * BigInt.from(ticketCount);
-
-      final String txHash = await polygonService.beliTiketOnChain(
-        totalHargaWei: totalBayarWei,
-        jumlahTiket: ticketCount,
+      // Tampilkan loading sebelum membuka halaman pembayaran.
+      showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const Center(child: CircularProgressIndicator()),
       );
 
-      debugPrint('Blockchain Success! Hash: $txHash');
+      loadingDitampilkan = true;
 
+      // Tutup loading karena pembayaran akan dilakukan
+      // melalui halaman PaymentScreen.
       if (!mounted) return;
 
-      // Tutup loading setelah transaksi blockchain berhasil.
       Navigator.pop(context);
+      loadingDitampilkan = false;
 
-      // 2. BUKA HALAMAN PEMBAYARAN
+      // Buka halaman pembayaran QRIS simulasi.
       await Navigator.push(
         context,
         MaterialPageRoute(
           builder: (context) => PaymentScreen(
             totalAmount: totalBayar,
 
-            // Callback dijalankan setelah pengguna
-            // mengonfirmasi pembayaran simulasi.
+            // Callback dipanggil setelah pembayaran dikonfirmasi.
             onPaymentConfirmed: () async {
-              // 3. SIMPAN TIKET KE SUPABASE
+              // Simpan tiket ke Supabase.
               await SupabaseService().createTiket(
                 userEmail: email ?? 'guest@srimanganti.com',
                 judulPagelaran: widget.title,
@@ -173,15 +164,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
               debugPrint('Tiket berhasil disimpan ke Supabase: $kodeBooking');
 
-              // 4. JADWALKAN NOTIFIKASI SETELAH TIKET TERSIMPAN
+              // Jadwalkan notifikasi pembayaran berhasil.
               // Kegagalan notifikasi tidak membatalkan tiket.
               try {
                 await NotificationService.scheduleNotificationInSeconds(
                   id: DateTime.now().millisecondsSinceEpoch.remainder(100000),
                   title: 'Pembayaran Berhasil!',
                   body:
-                      'Tiket ${widget.title} kamu sudah aktif '
-                      'dan tercatat di Blockchain. '
+                      'Tiket ${widget.title} kamu sudah aktif. '
                       'Cek di menu Riwayat ya!',
                   seconds: 2,
                 );
@@ -195,14 +185,17 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     } catch (e) {
       if (!mounted) return;
 
-      // Tutup dialog loading jika masih terbuka.
-      Navigator.pop(context);
+      // Tutup loading jika masih ditampilkan.
+      if (loadingDitampilkan) {
+        Navigator.pop(context);
+        loadingDitampilkan = false;
+      }
 
       showDialog(
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text(
-            'Gagal Memproses Transaksi',
+            'Gagal Memproses Pemesanan',
             style: TextStyle(color: Colors.red),
           ),
           content: Text(e.toString(), style: const TextStyle(fontSize: 13)),
@@ -249,6 +242,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         padding: const EdgeInsets.all(16.0),
         child: Column(
           children: [
+            // INFORMASI PAGELARAN
             _buildCard(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -715,6 +709,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       ),
     );
   }
+
+  // ==========================================
+  // WIDGET BANTUAN
+  // ==========================================
 
   Widget _buildCard({required Widget child}) {
     return Container(

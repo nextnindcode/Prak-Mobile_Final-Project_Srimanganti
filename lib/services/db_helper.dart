@@ -10,6 +10,7 @@ class DBHelper {
 
   static Database? _database;
 
+  // Mengakses database
   Future<Database> get database async {
     if (_database != null) return _database!;
 
@@ -17,34 +18,38 @@ class DBHelper {
     return _database!;
   }
 
+  // Inisialisasi database
   Future<Database> _initDB(String filePath) async {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, filePath);
 
     return await openDatabase(
       path,
-      version: 5,
-      onCreate: _createDB,
-      onUpgrade: (db, oldVersion, newVersion) async {
-        await db.execute('DROP TABLE IF EXISTS users');
-        await db.execute('DROP TABLE IF EXISTS sesi');
-        await db.execute('DROP TABLE IF EXISTS pagelaran_cache');
+      version: 6,
 
+      // Membuat database ketika pertama kali digunakan
+      onCreate: _createDB,
+
+      // Migrasi database ketika versi diperbarui
+      onUpgrade: (db, oldVersion, newVersion) async {
+        // Jangan menghapus tabel yang sudah memiliki data.
+        // Pastikan tabel yang dibutuhkan tersedia.
         await _createDB(db, newVersion);
       },
     );
   }
 
-  Future _createDB(Database db, int version) async {
+  // Membuat tabel database
+  Future<void> _createDB(Database db, int version) async {
     await db.execute('''
-      CREATE TABLE sesi (
+      CREATE TABLE IF NOT EXISTS sesi (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         email TEXT NOT NULL
       )
     ''');
 
     await db.execute('''
-      CREATE TABLE pagelaran_cache (
+      CREATE TABLE IF NOT EXISTS pagelaran_cache (
         id TEXT PRIMARY KEY,
         judul TEXT,
         hari TEXT,
@@ -55,7 +60,7 @@ class DBHelper {
     ''');
 
     await db.execute('''
-      CREATE TABLE users (
+      CREATE TABLE IF NOT EXISTS users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         email TEXT UNIQUE,
         password TEXT,
@@ -66,15 +71,20 @@ class DBHelper {
     ''');
   }
 
+  // ==========================================
   // FUNGSI SESI
+  // ==========================================
 
+  // Menyimpan sesi login
   Future<void> simpanSesi(String email) async {
     final db = await database;
 
     await db.delete('sesi');
+
     await db.insert('sesi', {'email': email});
   }
 
+  // Mengambil sesi login
   Future<String?> getSesi() async {
     final db = await database;
 
@@ -87,14 +97,18 @@ class DBHelper {
     return null;
   }
 
+  // Menghapus sesi login
   Future<void> hapusSesi() async {
     final db = await database;
 
     await db.delete('sesi');
   }
 
+  // ==========================================
   // FUNGSI USER
+  // ==========================================
 
+  // Mengambil data pengguna berdasarkan email
   Future<Map<String, dynamic>?> getUserByEmail(String email) async {
     final db = await database;
 
@@ -111,8 +125,11 @@ class DBHelper {
     return null;
   }
 
+  // ==========================================
   // FUNGSI CACHE PAGELARAN
+  // ==========================================
 
+  // Menyimpan cache pagelaran
   Future<void> simpanCachePagelaran(List<Map<String, dynamic>> data) async {
     final db = await database;
     final batch = db.batch();
@@ -133,6 +150,7 @@ class DBHelper {
     await batch.commit(noResult: true);
   }
 
+  // Mengambil cache pagelaran
   Future<List<Map<String, dynamic>>> getCachePagelaran() async {
     final db = await database;
 

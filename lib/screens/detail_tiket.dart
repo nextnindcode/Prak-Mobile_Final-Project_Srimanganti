@@ -5,6 +5,10 @@ import 'package:tiket_srimanganti/screens/checkout_screen.dart';
 import '../services/supabase_service.dart';
 import '../services/currency_service.dart';
 
+import 'package:get/get.dart';
+
+import '../controllers/wishlist_controller.dart';
+
 enum _Currency { idr, usd, eur, jpy }
 
 enum _Category { wni, wna }
@@ -93,6 +97,7 @@ class ShowDetailScreen extends StatefulWidget {
 }
 
 class _ShowDetailScreenState extends State<ShowDetailScreen> {
+  late final WishlistController _wishlistController;
   _Currency _currency = _Currency.idr;
   _Category _category = _Category.wni;
   List<Map<String, dynamic>> _ulasanList = [];
@@ -106,6 +111,11 @@ class _ShowDetailScreenState extends State<ShowDetailScreen> {
   @override
   void initState() {
     super.initState();
+
+    _wishlistController = Get.isRegistered<WishlistController>()
+        ? Get.find<WishlistController>()
+        : Get.put(WishlistController());
+
     _loadUlasan();
     _loadRates();
   }
@@ -209,6 +219,59 @@ class _ShowDetailScreenState extends State<ShowDetailScreen> {
     );
   }
 
+  Widget _buildWishlistButton() {
+    return Obx(() {
+      final bool isSaved = _wishlistController.isWishlisted(widget.title);
+
+      final bool isProcessing = _wishlistController.isProcessing.value;
+
+      return IconButton(
+        tooltip: isSaved ? 'Hapus dari Wishlist' : 'Tambahkan ke Wishlist',
+        onPressed: isProcessing
+            ? null
+            : () async {
+                try {
+                  await _wishlistController.toggleWishlist(
+                    judulPagelaran: widget.title,
+                    hariPagelaran: widget.day,
+                    imageAsset: widget.image,
+                    deskripsi: widget.description,
+                  );
+
+                  if (!mounted) return;
+
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        isSaved
+                            ? 'Pentas dihapus dari Wishlist'
+                            : 'Pentas ditambahkan ke Wishlist',
+                      ),
+                      backgroundColor: const Color(0xFF1A3C34),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                } catch (e) {
+                  if (!mounted) return;
+
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Gagal memperbarui Wishlist: $e'),
+                      backgroundColor: Colors.red.shade700,
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+              },
+        icon: Icon(
+          isSaved ? Icons.favorite : Icons.favorite_border,
+          color: isSaved ? Colors.red : const Color(0xFF1A3C34),
+          size: 25,
+        ),
+      );
+    });
+  }
+
   Widget _buildTopBar() {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -228,6 +291,7 @@ class _ShowDetailScreenState extends State<ShowDetailScreen> {
               ),
             ),
           ),
+          _buildWishlistButton(),
         ],
       ),
     );

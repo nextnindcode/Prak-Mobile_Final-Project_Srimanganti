@@ -38,6 +38,7 @@ dependencies:
   sensors_plus: ^7.1.1
   qr_flutter: ^4.1.0
   flutter_markdown: ^0.7.3
+  get: ^4.7.2
 
 dev_dependencies:
   flutter_test:

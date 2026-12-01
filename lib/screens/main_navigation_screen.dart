@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../services/db_helper.dart';
 import '../services/supabase_service.dart';
+
 import 'beranda_screen.dart';
-import 'chat_screen.dart';
 import 'history_screen.dart';
+import 'chat_screen.dart';
 import 'profile_screen.dart';
+import 'wishlist_screen.dart';
 import 'shake_ticket.dart';
 
 class MainNavigationScreen extends StatefulWidget {
@@ -25,14 +27,15 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   void initState() {
     super.initState();
 
-    _currentIndex = widget.initialIndex.clamp(0, 3).toInt();
+    // Sekarang terdapat 5 halaman: index 0 sampai 4.
+    _currentIndex = widget.initialIndex.clamp(0, 4).toInt();
 
     _shake = ShakeTicketHandler(
       getContext: () => context,
       loadTiket: _loadTiket,
     );
 
-    // Sensor hanya aktif jika halaman awal adalah Beranda.
+    // Sensor shake hanya aktif ketika berada di Beranda.
     if (_currentIndex == 0) {
       _shake.start();
     }
@@ -44,27 +47,29 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     super.dispose();
   }
 
-  /// Ambil semua tiket milik user yang sedang login.
+  /// Mengambil tiket milik pengguna yang sedang login.
   Future<List<Map<String, dynamic>>> _loadTiket() async {
     final email = await DBHelper().getSesi();
 
-    if (email == null || email.isEmpty) return [];
+    if (email == null || email.isEmpty) {
+      return [];
+    }
 
     return SupabaseService().getHistoryTiket(email);
   }
 
-  // LIST HALAMAN
+  // Daftar halaman utama aplikasi.
   // IndexedStack mempertahankan state setiap halaman.
-  final List<Widget> _pages = [
+  late final List<Widget> _pages = [
     const HomeScreen(),
     const HistoryScreen(),
     const ChatScreen(),
+    const WishlistScreen(),
     const ProfileScreen(),
   ];
 
   @override
   Widget build(BuildContext context) {
-    // true jika keyboard sedang muncul.
     final isKeyboardOpen = MediaQuery.of(context).viewInsets.bottom > 0;
 
     return Scaffold(
@@ -73,8 +78,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       body: SafeArea(
         child: Stack(
           children: [
-            // Area halaman utama.
-            // IndexedStack menjaga halaman tetap hidup saat berpindah tab.
+            // Halaman utama.
             Padding(
               padding: EdgeInsets.only(
                 bottom: (_currentIndex == 2 && !isKeyboardOpen) ? 90 : 0,
@@ -82,14 +86,14 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
               child: IndexedStack(index: _currentIndex, children: _pages),
             ),
 
-            // Navbar disembunyikan saat keyboard muncul.
+            // Navigasi bawah disembunyikan saat keyboard muncul.
             if (!isKeyboardOpen)
               Padding(
                 padding: const EdgeInsets.only(bottom: 20),
                 child: Align(
                   alignment: Alignment.bottomCenter,
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
                     child: Container(
                       height: 70,
                       decoration: BoxDecoration(
@@ -127,6 +131,12 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                           ),
                           _buildNavItem(
                             index: 3,
+                            icon: Icons.favorite_border_rounded,
+                            activeIcon: Icons.favorite_rounded,
+                            label: 'Wishlist',
+                          ),
+                          _buildNavItem(
+                            index: 4,
                             icon: Icons.person_outline_rounded,
                             activeIcon: Icons.person_rounded,
                             label: 'Profil',
@@ -159,7 +169,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
           _currentIndex = index;
         });
 
-        // Sensor shake hanya aktif di tab Beranda.
+        // Sensor shake hanya aktif pada tab Beranda.
         if (index == 0) {
           _shake.start();
         } else {
@@ -171,7 +181,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         duration: const Duration(milliseconds: 300),
         curve: Curves.easeOut,
         padding: EdgeInsets.symmetric(
-          horizontal: isActive ? 16 : 12,
+          horizontal: isActive ? 10 : 8,
           vertical: 8,
         ),
         decoration: BoxDecoration(
@@ -179,20 +189,24 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
           borderRadius: BorderRadius.circular(30),
         ),
         child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
               isActive ? activeIcon : icon,
               color: isActive ? Colors.white : const Color(0xFF9AA6A2),
-              size: 24,
+              size: 22,
             ),
             if (isActive) ...[
-              const SizedBox(width: 8),
-              Text(
-                label,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
             ],
