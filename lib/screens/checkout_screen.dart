@@ -113,20 +113,31 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       _isProcessing = true;
     });
 
-    // Mengambil email pengguna yang sedang login.
-    final email = await DBHelper().getSesi();
-
-    if (!mounted) return;
-
-    final kodeBooking = 'KGY-SRM-${DateTime.now().millisecondsSinceEpoch}';
-
-    final tglKunjungan = availableDates[selectedDateIndex]['fullDate']
-        .toString();
-
     bool loadingDitampilkan = false;
 
     try {
-      // Tampilkan loading sebelum membuka halaman pembayaran.
+      // Ambil sesi pengguna yang sedang login.
+      final email = await DBHelper().getSesi();
+
+      if (!mounted) return;
+
+      // Pastikan pengguna sudah login.
+      if (email == null || email.trim().isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Silakan login terlebih dahulu untuk memesan tiket.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
+
+      final kodeBooking = 'KGY-SRM-${DateTime.now().millisecondsSinceEpoch}';
+
+      final tglKunjungan = availableDates[selectedDateIndex]['fullDate']
+          .toString();
+
+      // Tampilkan loading sebentar sebelum membuka pembayaran.
       showDialog(
         context: context,
         barrierDismissible: false,
@@ -135,8 +146,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
       loadingDitampilkan = true;
 
-      // Tutup loading karena pembayaran akan dilakukan
-      // melalui halaman PaymentScreen.
       if (!mounted) return;
 
       Navigator.pop(context);
@@ -149,11 +158,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           builder: (context) => PaymentScreen(
             totalAmount: totalBayar,
 
-            // Callback dipanggil setelah pembayaran dikonfirmasi.
             onPaymentConfirmed: () async {
-              // Simpan tiket ke Supabase.
+              // 1. Simpan tiket ke Supabase.
               await SupabaseService().createTiket(
-                userEmail: email ?? 'guest@srimanganti.com',
+                userEmail: email,
                 judulPagelaran: widget.title,
                 kodeBooking: kodeBooking,
                 jumlahTiket: ticketCount,
@@ -162,10 +170,23 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 imageAsset: widget.imageAsset,
               );
 
-              debugPrint('Tiket berhasil disimpan ke Supabase: $kodeBooking');
+              debugPrint('Tiket berhasil disimpan: $kodeBooking');
 
-              // Jadwalkan notifikasi pembayaran berhasil.
+              // 2. Jadwalkan pengingat H-1 dan H-2 jam.
               // Kegagalan notifikasi tidak membatalkan tiket.
+              try {
+                await NotificationService.scheduleVisitReminders(
+                  bookingCode: kodeBooking,
+                  visitDate: tglKunjungan,
+                  performanceTitle: widget.title,
+                );
+
+                debugPrint('Pengingat kunjungan berhasil dijadwalkan.');
+              } catch (e) {
+                debugPrint('Gagal menjadwalkan pengingat kunjungan: $e');
+              }
+
+              // 3. Notifikasi pembayaran berhasil.
               try {
                 await NotificationService.scheduleNotificationInSeconds(
                   id: DateTime.now().millisecondsSinceEpoch.remainder(100000),
@@ -176,16 +197,17 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   seconds: 2,
                 );
               } catch (e) {
-                debugPrint('Gagal menjadwalkan notifikasi: $e');
+                debugPrint('Gagal menjadwalkan notifikasi pembayaran: $e');
               }
             },
           ),
         ),
       );
     } catch (e) {
+      debugPrint('Terjadi kesalahan saat pemesanan: $e');
+
       if (!mounted) return;
 
-      // Tutup loading jika masih ditampilkan.
       if (loadingDitampilkan) {
         Navigator.pop(context);
         loadingDitampilkan = false;

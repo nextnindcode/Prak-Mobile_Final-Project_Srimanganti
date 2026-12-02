@@ -486,42 +486,59 @@ class _MinigameScreenState extends State<MinigameScreen>
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
           const Text(
             'LEVEL BERHASIL DISELESAIKAN!',
+            textAlign: TextAlign.center,
             style: TextStyle(
               color: hijau,
               fontWeight: FontWeight.bold,
-              fontSize: 13,
+              fontSize: 12,
             ),
           ),
-          const SizedBox(height: 10),
-          Text(
-            'Skor: $latestScore',
-            style: const TextStyle(
-              color: hijau,
-              fontSize: 23,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Skor terbaik: $bestScore',
-            style: const TextStyle(
-              color: Color(0xFFB8860B),
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Sisa waktu: $timeLeft detik',
-            style: const TextStyle(color: Colors.black54, fontSize: 12),
+          const SizedBox(height: 6),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Skor: $latestScore',
+                    style: const TextStyle(
+                      color: hijau,
+                      fontSize: 21,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  Text(
+                    'Skor terbaik: $bestScore',
+                    style: const TextStyle(
+                      color: Color(0xFFB8860B),
+                      fontWeight: FontWeight.w600,
+                      fontSize: 11,
+                    ),
+                  ),
+                ],
+              ),
+              Text(
+                '⏱ $timeLeft detik tersisa',
+                style: const TextStyle(
+                  color: Colors.black54,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -816,45 +833,58 @@ class _MinigameScreenState extends State<MinigameScreen>
                 ),
 
                 // AREA INFORMASI DAN TOMBOL LEVEL.
-                SizedBox(
-                  height: isLevelComplete ? 155 : 90,
-                  child: isLevelComplete
-                      ? Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 24,
-                            vertical: 8,
-                          ),
-                          child: Column(
-                            children: [
-                              _buildScoreInfo(),
-                              const SizedBox(height: 10),
-                              SizedBox(
-                                width: double.infinity,
-                                height: 48,
-                                child: ElevatedButton(
-                                  onPressed: () {
-                                    startCountdown(currentLevelIndex + 1);
-                                  },
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: hijau,
-                                    foregroundColor: Colors.white,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(16),
-                                    ),
-                                  ),
-                                  child: const Text(
-                                    'Lanjut ke Level Berikutnya →',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ),
-                              ),
+                if (isLevelComplete)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _buildScoreInfo(),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Hebat! Semua pasangan kartu berhasil ditemukan. '
+                          'Lanjutkan tantangan ke Level ${currentLevel + 1}.',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            shadows: [
+                              Shadow(color: Colors.black54, blurRadius: 5),
                             ],
                           ),
-                        )
-                      : const SizedBox(),
-                ),
+                        ),
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 44,
+                          child: ElevatedButton(
+                            onPressed: isSavingScore
+                                ? null
+                                : () {
+                                    startCountdown(currentLevelIndex + 1);
+                                  },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: emas,
+                              foregroundColor: hijau,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                            ),
+                            child: Text(
+                              'Lanjut ke Level ${currentLevel + 1} →',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  const SizedBox(height: 12),
               ],
             ),
           ),

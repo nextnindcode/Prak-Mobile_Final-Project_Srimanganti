@@ -74,7 +74,7 @@ String _formatPrice(int idr, _Currency c, Map<String, double> idrRates) {
 const _kGreen = Color(0xFF1A3C34);
 const _kGold = Color(0xFFB8862B);
 const _kGoldSoft = Color(0xFFF6D58E);
-const _kBg = Color(0xFFFDF8F0);
+const _kBg = Color.fromARGB(255, 212, 13, 66);
 const _kBorder = Color(0xFFEADFCB);
 const _kMuted = Color(0xFF6B7A75);
 
@@ -438,7 +438,7 @@ class _ShowDetailScreenState extends State<ShowDetailScreen> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: Colors.green,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: _kBorder),
         boxShadow: [
@@ -682,7 +682,7 @@ class _ShowDetailScreenState extends State<ShowDetailScreen> {
               'Belum ada ulasan untuk pentas ini. Jadilah yang pertama!',
               style: TextStyle(
                 fontSize: 12.5,
-                color: _kMuted,
+                color: Color.fromARGB(255, 3, 69, 47),
                 fontStyle: FontStyle.italic,
               ),
             )
@@ -703,7 +703,7 @@ class _ShowDetailScreenState extends State<ShowDetailScreen> {
                 margin: const EdgeInsets.only(bottom: 12),
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF8FAFC),
+                  color: const Color.fromARGB(255, 3, 48, 94),
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: const Color(0xFFEEF1F4)),
                 ),
@@ -714,7 +714,7 @@ class _ShowDetailScreenState extends State<ShowDetailScreen> {
                       children: [
                         CircleAvatar(
                           radius: 14,
-                          backgroundColor: const Color(0xFFC9D6E0),
+                          backgroundColor: const Color.fromARGB(255, 82, 30, 2),
                           child: Text(
                             initial,
                             style: const TextStyle(
@@ -752,7 +752,9 @@ class _ShowDetailScreenState extends State<ShowDetailScreen> {
                           children: List.generate(
                             5,
                             (index) => Icon(
-                              index < rating ? Icons.star : Icons.star_border,
+                              index < rating
+                                  ? Icons.favorite
+                                  : Icons.favorite_border,
                               color: const Color(0xFFF5A623),
                               size: 14,
                             ),
@@ -782,7 +784,7 @@ class _ShowDetailScreenState extends State<ShowDetailScreen> {
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: Colors.green,
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.06),
@@ -828,7 +830,7 @@ class _ShowDetailScreenState extends State<ShowDetailScreen> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: _kGreen,
-              foregroundColor: Colors.white,
+              foregroundColor: Colors.green,
               elevation: 0,
               padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
               shape: const StadiumBorder(),
@@ -921,7 +923,7 @@ class _CurrencySelector extends StatelessWidget {
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
-                              color: isSel ? Colors.white : _kMuted,
+                              color: isSel ? Colors.green : _kMuted,
                             ),
                             child: Text(_currencyLabel[c]!),
                           ),
@@ -963,7 +965,7 @@ class _CategoryTile extends StatelessWidget {
         curve: Curves.easeOut,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         decoration: BoxDecoration(
-          color: selected ? _kGreen : Colors.white,
+          color: selected ? _kGreen : Colors.green,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
             color: selected ? _kGreen : const Color(0xFFE3E8EC),
@@ -980,7 +982,9 @@ class _CategoryTile extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
-                      color: selected ? Colors.white : _kGreen,
+                      color: selected
+                          ? const Color.fromARGB(255, 3, 63, 13)
+                          : _kGreen,
                     ),
                     child: Text(title),
                   ),
@@ -989,7 +993,9 @@ class _CategoryTile extends StatelessWidget {
                     duration: duration,
                     style: TextStyle(
                       fontSize: 12,
-                      color: selected ? const Color(0xFFCFE0DA) : _kMuted,
+                      color: selected
+                          ? const Color.fromARGB(255, 3, 48, 32)
+                          : _kMuted,
                     ),
                     child: Text(price),
                   ),
@@ -1004,7 +1010,9 @@ class _CategoryTile extends StatelessWidget {
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 border: Border.all(
-                  color: selected ? _kGoldSoft : const Color(0xFFCBD3D8),
+                  color: selected
+                      ? _kGoldSoft
+                      : const Color.fromARGB(255, 3, 105, 57),
                   width: 2,
                 ),
               ),

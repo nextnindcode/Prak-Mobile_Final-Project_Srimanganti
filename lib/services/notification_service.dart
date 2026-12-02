@@ -133,6 +133,78 @@ class NotificationService {
       scheduledDate: tz.TZDateTime.now(tz.local).add(Duration(hours: hours)),
     );
   }
+  // ==========================================
+  // PENGINGAT JADWAL KUNJUNGAN
+  // H-1 dan 2 jam sebelum pertunjukan
+  // ==========================================
+
+  static Future<void> scheduleVisitReminders({
+    required String bookingCode,
+    required String visitDate,
+    required String performanceTitle,
+  }) async {
+    final parsedDate = DateTime.tryParse(visitDate);
+
+    if (parsedDate == null) {
+      debugPrint('Format tanggal kunjungan tidak valid: $visitDate');
+      return;
+    }
+
+    // Jadwal pertunjukan mengikuti waktu 09.00 WIB.
+    final visitAt = tz.TZDateTime(
+      tz.local,
+      parsedDate.year,
+      parsedDate.month,
+      parsedDate.day,
+      9,
+      0,
+    );
+
+    final now = tz.TZDateTime.now(tz.local);
+
+    // Membuat ID konsisten berdasarkan kode booking.
+    final baseId = bookingCode.codeUnits.fold<int>(
+      17,
+      (value, code) => (value * 31 + code) % 100000000,
+    );
+
+    final idH1 = baseId * 2;
+    final idH2 = baseId * 2 + 1;
+
+    // Hapus jadwal lama agar tidak terjadi duplikasi.
+    await _notificationsPlugin.cancel(idH1);
+    await _notificationsPlugin.cancel(idH2);
+
+    // Pengingat satu hari sebelum kunjungan.
+    final reminderH1 = visitAt.subtract(const Duration(days: 1));
+
+    if (reminderH1.isAfter(now)) {
+      await _safeSchedule(
+        id: idH1,
+        title: 'Besok Ada Pagelaran Budaya!',
+        body:
+            'Jangan lupa, besok kamu akan menyaksikan '
+            '$performanceTitle di Bangsal Srimanganti.',
+        scheduledDate: reminderH1,
+      );
+    }
+
+    // Pengingat dua jam sebelum kunjungan.
+    final reminderH2 = visitAt.subtract(const Duration(hours: 2));
+
+    if (reminderH2.isAfter(now)) {
+      await _safeSchedule(
+        id: idH2,
+        title: 'Pagelaran Dimulai 2 Jam Lagi!',
+        body:
+            'Bersiaplah untuk menyaksikan $performanceTitle '
+            'di Bangsal Srimanganti pukul 09.00 WIB.',
+        scheduledDate: reminderH2,
+      );
+    }
+
+    debugPrint('Pengingat kunjungan berhasil diproses: $bookingCode');
+  }
 
   // 4. Batalkan notifikasi
   static Future<void> cancelNotification(int id) async {

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../controllers/wishlist_controller.dart';
+import 'detail_tiket.dart';
 
 const Color _kGreen = Color(0xFF1A3C34);
 const Color _kGold = Color(0xFFB8862B);
@@ -29,6 +30,33 @@ class _WishlistScreenState extends State<WishlistScreen> {
       _controller = Get.put(WishlistController());
     }
   }
+
+  // ============================================================
+  // MEMBUKA DETAIL PAGELARAN
+  // ============================================================
+
+  void _bukaDetail(Map<String, dynamic> item) {
+    final judul = item['judul_pagelaran']?.toString() ?? 'Tanpa Judul';
+    final hari = item['hari_pagelaran']?.toString() ?? '-';
+    final imageAsset = item['image_asset']?.toString() ?? '';
+    final deskripsi = item['deskripsi']?.toString() ?? '';
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ShowDetailScreen(
+          title: judul,
+          day: hari,
+          image: imageAsset,
+          description: deskripsi,
+        ),
+      ),
+    );
+  }
+
+  // ============================================================
+  // MENGHAPUS WISHLIST
+  // ============================================================
 
   Future<void> _konfirmasiHapus(Map<String, dynamic> item) async {
     final id = int.tryParse(item['id']?.toString() ?? '');
@@ -114,6 +142,10 @@ class _WishlistScreenState extends State<WishlistScreen> {
     await _controller.refreshWishlist();
   }
 
+  // ============================================================
+  // BUILD UTAMA
+  // ============================================================
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -158,10 +190,8 @@ class _WishlistScreenState extends State<WishlistScreen> {
                   children: [
                     _buildHeader(daftarWishlist.length),
                     const SizedBox(height: 16),
-
                     if (pesanError != null && pesanError.isNotEmpty)
                       _buildErrorBanner(pesanError),
-
                     ...daftarWishlist.map((item) => _buildWishlistCard(item)),
                   ],
                 ),
@@ -172,6 +202,10 @@ class _WishlistScreenState extends State<WishlistScreen> {
       ),
     );
   }
+
+  // ============================================================
+  // HEADER WISHLIST
+  // ============================================================
 
   Widget _buildHeader(int jumlah) {
     return Container(
@@ -226,6 +260,10 @@ class _WishlistScreenState extends State<WishlistScreen> {
     );
   }
 
+  // ============================================================
+  // KARTU WISHLIST
+  // ============================================================
+
   Widget _buildWishlistCard(Map<String, dynamic> item) {
     final judul = item['judul_pagelaran']?.toString() ?? 'Tanpa Judul';
     final hari = item['hari_pagelaran']?.toString() ?? '-';
@@ -247,91 +285,124 @@ class _WishlistScreenState extends State<WishlistScreen> {
         ],
       ),
       clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Stack(
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () => _bukaDetail(item),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(
-                height: 165,
-                width: double.infinity,
-                child: imageAsset.isNotEmpty
-                    ? Image.asset(
-                        imageAsset,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => _buildImagePlaceholder(),
-                      )
-                    : _buildImagePlaceholder(),
-              ),
-              Positioned(
-                top: 12,
-                right: 12,
-                child: Material(
-                  color: Colors.white,
-                  shape: const CircleBorder(),
-                  child: IconButton(
-                    tooltip: 'Hapus dari wishlist',
-                    onPressed: () => _konfirmasiHapus(item),
-                    icon: const Icon(Icons.favorite, color: Colors.redAccent),
+              Stack(
+                children: [
+                  SizedBox(
+                    height: 165,
+                    width: double.infinity,
+                    child: imageAsset.isNotEmpty
+                        ? Image.asset(
+                            imageAsset,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => _buildImagePlaceholder(),
+                          )
+                        : _buildImagePlaceholder(),
                   ),
+                  Positioned(
+                    top: 12,
+                    right: 12,
+                    child: Material(
+                      color: Colors.white,
+                      shape: const CircleBorder(),
+                      child: IconButton(
+                        tooltip: 'Hapus dari wishlist',
+                        onPressed: () => _konfirmasiHapus(item),
+                        icon: const Icon(
+                          Icons.favorite,
+                          color: Colors.redAccent,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.all(15),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      judul,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: _kGreen,
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 9),
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.calendar_month_outlined,
+                          color: _kGold,
+                          size: 17,
+                        ),
+                        const SizedBox(width: 7),
+                        Text(
+                          'Setiap $hari',
+                          style: const TextStyle(
+                            color: _kMuted,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (deskripsi.trim().isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        deskripsi,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: _kMuted,
+                          fontSize: 12,
+                          height: 1.5,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    const Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        Text(
+                          'Lihat Detail',
+                          style: TextStyle(
+                            color: _kGreen,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        SizedBox(width: 5),
+                        Icon(
+                          Icons.arrow_forward_rounded,
+                          color: _kGreen,
+                          size: 16,
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
-          Padding(
-            padding: const EdgeInsets.all(15),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  judul,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: _kGreen,
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 9),
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.calendar_month_outlined,
-                      color: _kGold,
-                      size: 17,
-                    ),
-                    const SizedBox(width: 7),
-                    Text(
-                      'Setiap $hari',
-                      style: const TextStyle(
-                        color: _kMuted,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-                if (deskripsi.trim().isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    deskripsi,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: _kMuted,
-                      fontSize: 12,
-                      height: 1.5,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
+
+  // ============================================================
+  // PLACEHOLDER GAMBAR
+  // ============================================================
 
   Widget _buildImagePlaceholder() {
     return Container(
@@ -344,6 +415,10 @@ class _WishlistScreenState extends State<WishlistScreen> {
       ),
     );
   }
+
+  // ============================================================
+  // WISHLIST KOSONG / ERROR
+  // ============================================================
 
   Widget _buildEmptyOrError(String? pesanError) {
     final adaError = pesanError != null && pesanError.isNotEmpty;
@@ -399,6 +474,10 @@ class _WishlistScreenState extends State<WishlistScreen> {
       ),
     );
   }
+
+  // ============================================================
+  // ERROR BANNER
+  // ============================================================
 
   Widget _buildErrorBanner(String pesanError) {
     return Container(
